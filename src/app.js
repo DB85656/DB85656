@@ -2,7 +2,7 @@
 
 import { BRAWLERS, BY_ID } from './data/brawlers.js';
 import { TAGS } from './data/tags.js';
-import { MODES, MAPS, MAP_BY_ID } from './data/maps.js';
+import { MODES, MAPS, MAP_BY_ID, RANKED_SEASON } from './data/maps.js';
 import {
   createDraft, enter, startPicks, undo, turn, taken, picksLeft, MAX_BANS,
 } from './draft.js';
@@ -24,7 +24,7 @@ const MODE_BY_ID = new Map(MODES.map((m) => [m.id, m]));
 const SIDE_NAME = { us: 'Nous', them: 'Eux' };
 
 const state = {
-  setup: { mode: 'gemGrab', mapId: 'gemGrab-mixed', firstPick: 'us' },
+  setup: { mode: 'gemGrab', mapId: 'gemGrab-hardrockmine', firstPick: 'us' },
   draft: null,
   previous: null,
   query: '',
@@ -112,9 +112,10 @@ function renderSetup() {
     <button type="button" class="chip" role="radio" aria-checked="${m.id === mapId}" data-act="map" data-id="${m.id}">
       ${esc(m.name)}${m.generic ? '' : `<small>${esc(mapHint(m))}</small>`}
     </button>`;
-  $('choix-carte').innerHTML = `
-    <p class="chip-sep">Par profil</p>${maps.filter((m) => m.generic).map(chip).join('')}
-    <p class="chip-sep">Par nom</p>${maps.filter((m) => !m.generic).map(chip).join('')}`;
+  const group = (title, list) => (list.length ? `<p class="chip-sep">${esc(title)}</p>${list.map(chip).join('')}` : '');
+  $('choix-carte').innerHTML = group(`Rotation classée · ${RANKED_SEASON}`, maps.filter((m) => m.ranked))
+    + group('Par profil, si la carte n’est pas listée', maps.filter((m) => m.generic))
+    + group('Autres cartes', maps.filter((m) => !m.generic && !m.ranked));
 
   $('choix-premier').innerHTML = ['us', 'them'].map((side) => `
     <button type="button" role="radio" aria-checked="${side === firstPick}" data-act="first" data-id="${side}">${SIDE_NAME[side]}</button>`).join('');
@@ -340,7 +341,12 @@ function nextPlaceholder(d) {
 }
 
 const ACTIONS = {
-  mode: (id) => { state.setup = { ...state.setup, mode: id, mapId: `${id}-mixed` }; save(); render(); },
+  mode: (id) => {
+    const first = MAPS.find((m) => m.mode === id && m.ranked) ?? MAP_BY_ID.get(`${id}-mixed`);
+    state.setup = { ...state.setup, mode: id, mapId: first.id };
+    save();
+    render();
+  },
   map: (id) => { state.setup = { ...state.setup, mapId: id }; save(); render(); },
   first: (id) => { state.setup = { ...state.setup, firstPick: id }; save(); render(); },
   take,

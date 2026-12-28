@@ -28,7 +28,7 @@ changes d'application.
 |---|---|
 | `src/data/brawlers.js` | une ligne par brawler : PV, portée, dégâts (de 1 à 5) et étiquettes |
 | `src/data/tags.js` | la liste des étiquettes et leur sens |
-| `src/data/maps.js` | les cartes : ouverture, murs, buissons (de 0 à 2) |
+| `src/data/maps.js` | les cartes : ouverture, murs, buissons (de 0 à 2), et la rotation classée en cours (`R`) |
 
 La liste compte les 111 brawlers sortis jusqu'à décembre 2026. Les fiches
 marquées `check` (brawlers récents) viennent de guides en ligne et sont les

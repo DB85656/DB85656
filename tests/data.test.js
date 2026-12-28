@@ -77,3 +77,28 @@ test('no fact sheet is left empty', () => {
 test('every fact sheet has a note to show', () => {
   for (const b of BRAWLERS) assert.ok(typeof b.note === 'string' && b.note.length > 10, b.name);
 });
+
+test('the current ranked rotation is four named maps per mode', async () => {
+  const { RANKED_SEASON } = await import('../src/data/maps.js');
+  assert.match(RANKED_SEASON, /2026/);
+  const expected = {
+    gemGrab: ['Double Swoosh', 'Gem Fort', 'Hard Rock Mine', 'Undermine'],
+    brawlBall: ['Center Stage', 'Pinball Dreams', 'Sneaky Fields', 'Triple Dribble'],
+    knockout: ["Belle's Rock", 'Flaring Phoenix', 'New Horizons', 'Out in the Open'],
+    hotZone: ['Dueling Beetles', 'Open Business', 'Parallel Plays', 'Ring of Fire'],
+    heist: ['Bridge Too Far', 'Hot Potato', 'Kaboom Canyon', 'Safe Zone'],
+    bounty: ['Dry Season', 'Hideout', 'Layer Cake', 'Shooting Star'],
+  };
+  for (const [mode, names] of Object.entries(expected)) {
+    const ranked = MAPS.filter((m) => m.mode === mode && m.ranked).map((m) => m.name).sort();
+    assert.deepEqual(ranked, names, mode);
+  }
+  assert.equal(MAPS.filter((m) => m.ranked && m.generic).length, 0);
+});
+
+test('map ids from earlier versions still exist, so saved drafts keep loading', () => {
+  const ids = new Set(MAPS.map((m) => m.id));
+  for (const id of ['gemGrab-openspace', 'brawlBall-superbeach', 'brawlBall-backyardbowl', 'heist-pitstop', 'bounty-canalgrande', 'knockout-goldarmgulch', 'knockout-bellesrock']) {
+    assert.ok(ids.has(id), id);
+  }
+});

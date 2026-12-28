@@ -33,7 +33,9 @@ Autour de la draft :
   et celui à prendre face à leur équipe.
 - **Journal** : note victoire ou défaite en fin de draft et signale un conseil
   qui te paraît faux. Le journal se copie en texte pour faire ajuster les règles.
-  Un second appui sur le résultat le retire.
+  Un second appui sur le résultat le retire. Ouverte comme artifact Claude, la
+  page en garde une copie dans son magasin de données (`src/sync.js`) : le
+  journal suit d'un appareil à l'autre et Claude peut le relire sur demande.
 
 ## Corriger ou compléter les données
 

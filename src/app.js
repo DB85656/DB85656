@@ -10,8 +10,9 @@ import {
 import { scorePick, scoreBan, teamGaps, verdict } from './engine.js';
 import { anticipate, bestPair, forecast } from './plan.js';
 import { loadout } from './loadout.js';
-import { update, loadHistory, summary, report, notes, toggleWrong } from './history.js';
+import { update, loadHistory, summary, report, notes, toggleWrong, MAX_ENTRIES } from './history.js';
 import { scopeFilter, nextScope, lowerFirst } from './scope.js';
+import { merge, mirror, readStore } from './sync.js';
 import { serialize, loadDraft, loadPool, placeholderId, onlyListed, keepPrevious } from './store.js';
 import { filterByName } from './search.js';
 
@@ -77,6 +78,38 @@ const snapshot = () => ({
 
 function save() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot())); } catch { /* stockage indisponible : on continue sans */ }
+  push();
+}
+
+// ——— Copie du journal dans le magasin de la page ————————————————————————
+
+// Le magasin, ce qu'il détient déjà, et si une recopie est en cours.
+const cloud = { db: null, stored: new Map(), busy: false, again: false };
+
+/** Recopie le journal dans le magasin ; une seule recopie à la fois. */
+async function push() {
+  if (!cloud.db) return;
+  if (cloud.busy) { cloud.again = true; return; }
+  cloud.busy = true;
+  do {
+    cloud.again = false;
+    await mirror(cloud.db, cloud.stored, state.history);
+  } while (cloud.again);
+  cloud.busy = false;
+}
+
+/** Branche le magasin quand la page en a un, et y reprend les drafts notées ailleurs. */
+async function connect() {
+  try {
+    const db = await window.claude?.use?.('db');
+    if (!db) return;
+    const { entries, stored } = await readStore(db);
+    cloud.db = db;
+    cloud.stored = stored;
+    state.history = merge(state.history, loadHistory(JSON.stringify(entries), KNOWN), MAX_ENTRIES);
+    save();
+    if (!state.draft) renderJournal();
+  } catch { /* magasin indisponible : le journal reste dans le navigateur */ }
 }
 
 function restore(data) {
@@ -232,8 +265,9 @@ const NAMES = {
 function renderJournal() {
   const s = summary(state.history);
   const box = $('journal-corps');
+  const copy = cloud.db ? '<p class="hint">Une copie du journal est enregistrée avec cette page : Claude peut la lire quand tu le lui demandes.</p>' : '';
   if (s.drafts === 0) {
-    box.innerHTML = '<p class="hint">Aucune draft terminée pour l’instant. À la fin d’une draft, note le résultat du match : le journal dira si les conseils tiennent sur tes vraies parties.</p>';
+    box.innerHTML = `<p class="hint">Aucune draft terminée pour l’instant. À la fin d’une draft, note le résultat du match : le journal dira si les conseils tiennent sur tes vraies parties.</p>${copy}`;
     return;
   }
   const line = (label, r) => (r.wins + r.losses ? `<li>${label} : ${plural(r.wins, 'victoire')}, ${plural(r.losses, 'défaite')}</li>` : '');
@@ -244,6 +278,7 @@ function renderJournal() {
       ${line('Quand il le donnait à l’adversaire', s.behind)}
       ${s.flagged ? `<li>${plural(s.flagged, 'conseil')} signalé${s.flagged > 1 ? 's' : ''} comme faux</li>` : ''}
     </ul>
+    ${copy}
     <button type="button" class="ghost" data-act="journal-open" aria-expanded="${state.journalOpen}">${state.journalOpen ? 'Masquer le journal' : 'Voir le journal à copier'}</button>
     ${state.journalOpen ? `
       <p class="hint">Colle ce texte dans la conversation pour faire ajuster les règles sur tes parties.</p>
@@ -672,6 +707,7 @@ function start(data) {
   $('voir-plus').addEventListener('click', () => { state.limit += 12; render(); });
   $('recherche').addEventListener('input', (event) => { state.query = event.target.value; renderResults(state.draft); });
   render();
+  connect();
 }
 
 const hot = window.claude?.hot;

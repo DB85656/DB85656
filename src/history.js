@@ -78,3 +78,22 @@ export function report(list, names) {
     ...lines,
   ].join('\n');
 }
+
+const isFlag = (w) => Boolean(w) && typeof w.id === 'string' && ['ban', 'pick'].includes(w.kind);
+
+/** Les notes de la draft en cours (début, résultat, conseils signalés), remises au propre. */
+export function notes(raw, now) {
+  const ok = Boolean(raw) && typeof raw === 'object' && Number.isFinite(raw.at);
+  if (!ok) return { at: now, result: null, wrong: [] };
+  return {
+    at: raw.at,
+    result: ['win', 'loss'].includes(raw.result) ? raw.result : null,
+    wrong: Array.isArray(raw.wrong) ? raw.wrong.filter(isFlag).map(({ id, kind }) => ({ id, kind })) : [],
+  };
+}
+
+/** Signale un conseil comme faux, ou retire le signalement s'il y est déjà. */
+export function toggleWrong(wrong, id, kind) {
+  const same = (w) => w.id === id && w.kind === kind;
+  return wrong.some(same) ? wrong.filter((w) => !same(w)) : [...wrong, { id, kind }];
+}

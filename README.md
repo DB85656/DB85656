@@ -22,18 +22,41 @@ npm start        # puis http://localhost:8080
 « Annuler le dernier » revient d'un geste en arrière. La draft est gardée si tu
 changes d'application.
 
+Autour de la draft :
+
+- **Mes brawlers** (écran de départ) : coche ceux que tu joues, tes conseils de
+  pick se limitent à eux. Le bouton « Tous » les élargit pour un coéquipier.
+- **Pendant leur tour** : sous chacun de leurs trois picks probables, ta réponse
+  est déjà prête.
+- **Deux picks d'affilée** : le meilleur duo est proposé, pas deux picks isolés.
+- **Fiche** d'un brawler : ses vrais chiffres, ses gadgets et pouvoirs stars,
+  et celui à prendre face à leur équipe.
+- **Journal** : note victoire ou défaite en fin de draft et signale un conseil
+  qui te paraît faux. Le journal se copie en texte pour faire ajuster les règles.
+
 ## Corriger ou compléter les données
 
 | Fichier | Contenu |
 |---|---|
-| `src/data/brawlers.js` | une ligne par brawler : PV, portée, dégâts (de 1 à 5) et étiquettes |
-| `src/data/tags.js` | la liste des étiquettes et leur sens |
+| `src/data/brawlers.js` | une ligne par brawler : PV, portée, dégâts (de 1 à 5) et étiquettes. `_` = note calculée depuis les vrais chiffres ; un chiffre = fixé à la main |
+| `src/data/stats.js` | **généré** : PV, portée en cases, dégâts, recharge, gadgets et pouvoirs stars relevés sur le wiki |
+| `src/data/tags.js` | la liste des étiquettes et des effets de gadgets, et leur sens |
 | `src/data/maps.js` | les cartes : ouverture, murs, buissons (de 0 à 2), et la rotation classée en cours (`R`) |
 
-La liste compte les 111 brawlers sortis jusqu'à décembre 2026. Les fiches
-marquées `check` (brawlers récents) viennent de guides en ligne et sont les
-moins sûres : vérifie-les en jeu.
-Après une modification, `npm test` vérifie que les fiches sont bien formées.
+La liste compte les 111 brawlers sortis jusqu'à décembre 2026.
+
+Après un équilibrage, ou après avoir ajouté un brawler dans `brawlers.js` :
+
+```
+node tools/fetch-wiki.mjs   # relit le wiki Brawl Stars et réécrit src/data/stats.js
+npm test                    # vérifie que les fiches sont bien formées
+```
+
+Les chiffres viennent du [wiki Brawl Stars](https://brawlstars.fandom.com)
+(contenu sous licence CC BY-SA), au niveau 1. L'effet de chaque gadget et
+pouvoir star est déduit de sa description par mots-clés (`tools/wiki.js`) :
+c'est fiable dans l'ensemble, pas à 100 %. Les dégâts (de 1 à 5) et les
+étiquettes restent écrits à la main.
 
 ## Comment il raisonne
 
@@ -43,8 +66,13 @@ Après une modification, `npm test` vérifie que les fiches sont bien formées.
 - **Carte et mode** : la portée domine sur carte ouverte, les lanceurs aiment
   les murs, le Braquage veut des dégâts sur le coffre, etc.
 - **Équipe** : un manque comblé rapporte des points, un rôle en double en coûte.
-- **Risque de contre** : tant que l'adversaire a encore des picks, un brawler
-  facile à contrer avec ce qui reste est pénalisé.
+- **Un coup d'avance** (`src/plan.js`) : chacun de nos meilleurs candidats paie
+  la moitié de ce qu'il fait gagner à la meilleure réponse adverse, nommée ;
+  il est crédité s'il leur enlève leur meilleur choix. Avec le premier pick,
+  le meilleur brawler n'est plus proposé en ban : on le prend.
+- **Équipement** (`src/loadout.js`) : chaque menace adverse (plongeur, portée
+  supérieure, tank, invisible, lanceur derrière des murs) donne des points aux
+  effets qui y répondent ; l'option qui en réunit nettement le plus est conseillée.
 
 Les poids sont des choix de conception : ajuste-les dans `src/engine.js` si un
 classement te paraît faux.

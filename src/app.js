@@ -1,13 +1,17 @@
 // Affichage et gestes. Toute la logique est dans engine.js et draft.js.
 
 import { BRAWLERS, BY_ID } from './data/brawlers.js';
-import { TAGS } from './data/tags.js';
+import { STATS_DATE } from './data/stats.js';
+import { TAGS, FX } from './data/tags.js';
 import { MODES, MAPS, MAP_BY_ID, RANKED_SEASON } from './data/maps.js';
 import {
-  createDraft, enter, startPicks, undo, turn, taken, picksLeft, MAX_BANS,
+  createDraft, enter, startPicks, undo, turn, taken, picksLeft, streak, MAX_BANS,
 } from './draft.js';
-import { scorePick, scoreBan, teamGaps, matchup } from './engine.js';
-import { serialize, loadDraft, placeholderId, onlyListed, keepPrevious } from './store.js';
+import { scorePick, scoreBan, teamGaps, verdict } from './engine.js';
+import { anticipate, bestPair, forecast } from './plan.js';
+import { loadout } from './loadout.js';
+import { entry, record, loadHistory, summary, report, notes, toggleWrong } from './history.js';
+import { serialize, loadDraft, loadPool, placeholderId, onlyListed, keepPrevious } from './store.js';
 import { filterByName } from './search.js';
 
 const STORAGE_KEY = 'aide-draft:v1';
@@ -29,6 +33,15 @@ const state = {
   previous: null,
   query: '',
   open: new Set(),
+  // Mes brawlers, et si le classement de nos picks s'y limite.
+  pool: new Set(),
+  mine: true,
+  // Notes de la draft en cours et de la précédente : début, résultat, conseils signalés.
+  meta: null,
+  previousMeta: null,
+  history: [],
+  journalOpen: false,
+  confirmClear: false,
   limit: PAGE,
   landed: null,
   lastCommit: 0,
@@ -36,6 +49,8 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Minuscule en début de phrase, sauf si la phrase commence par un nom de brawler.
+const lower = (s) => (BRAWLERS.some((b) => s.startsWith(b.name)) ? s : s.charAt(0).toLowerCase() + s.slice(1));
 const fmt = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1).replace('.', ',')}`;
 
 /** Fiche d'un brawler, ou fiche neutre pour un brawler absent de la liste. */
@@ -51,6 +66,11 @@ const snapshot = () => ({
   setup: state.setup,
   draft: state.draft ? serialize(state.draft) : null,
   previous: state.previous ? serialize(state.previous) : null,
+  meta: state.meta,
+  previousMeta: state.previousMeta,
+  pool: JSON.stringify([...state.pool]),
+  mine: state.mine,
+  history: JSON.stringify(state.history),
 });
 
 function save() {
@@ -69,6 +89,11 @@ function restore(data) {
   }
   state.draft = saved.draft ? loadDraft(saved.draft, KNOWN) : null;
   state.previous = saved.previous ? loadDraft(saved.previous, KNOWN) : null;
+  state.meta = state.draft ? notes(saved.meta, Date.now()) : null;
+  state.previousMeta = state.previous ? notes(saved.previousMeta, Date.now()) : null;
+  state.pool = new Set(loadPool(saved.pool, KNOWN.brawlerIds));
+  state.mine = saved.mine !== false;
+  state.history = loadHistory(saved.history, KNOWN);
 }
 
 // ——— Calculs ———————————————————————————————————————————————————————————
@@ -83,15 +108,56 @@ function pool(d) {
   return BRAWLERS.filter((b) => !used.has(b.id));
 }
 
-function ranking(d) {
+/** Le filtre « mes brawlers » pour nos picks ; il s'efface si aucun n'est disponible. */
+function mineFilter(free) {
+  const wanted = state.mine && state.pool.size > 0;
+  const any = wanted && free.some((b) => state.pool.has(b.id));
+  return { allow: any ? (b) => state.pool.has(b.id) : () => true, active: any, fallback: wanted && !any };
+}
+
+/** Tout ce que la page affiche pour l'état `d` : classement, duo, réponses prêtes. */
+function analyse(d) {
   const ctx = context(d.mapId);
-  if (d.phase === 'bans') return scoreBan({ ctx, pool: pool(d) });
+  const free = pool(d);
+  if (d.phase === 'bans') return { ranked: scoreBan({ ctx, pool: free, firstPick: d.firstPick }) };
   const side = turn(d);
-  if (!side) return [];
-  const foe = side === 'us' ? 'them' : 'us';
-  return scorePick({
-    ctx, pool: pool(d), allies: squad(d[side]), enemies: squad(d[foe]), enemyPicksLeft: picksLeft(d, foe),
-  });
+  if (!side) return { ranked: [] };
+  const us = squad(d.us);
+  const them = squad(d.them);
+  const may = mineFilter(free);
+
+  if (side === 'them') {
+    const ranked = scorePick({ ctx, pool: free, allies: them, enemies: us, enemyPicksLeft: picksLeft(d, 'us') });
+    const ready = picksLeft(d, 'us') > 0
+      ? forecast({ ctx, us, them, pool: free, likely: ranked.slice(0, 3), theirPicksAfter: picksLeft(d, 'them') - 1, allow: may.allow })
+      : [];
+    return { ranked, answers: new Map(ready.map((line) => [line.pick.brawler.id, line.answer])) };
+  }
+
+  const theirLeft = picksLeft(d, 'them');
+  const args = { ctx, pool: free, allies: us, enemies: them };
+  const base = scorePick({ ...args, enemyPicksLeft: theirLeft }).filter((e) => may.allow(e.brawler));
+  const ranked = theirLeft > 0 ? anticipate({ ...args, ranked: base }) : base;
+  const duo = streak(d) === 2 ? bestPair({ ...args, enemyPicksLeft: theirLeft, ranked, allow: may.allow }) : null;
+  return { ranked, duo, filtered: may.active, fallback: may.fallback };
+}
+
+// Le calcul ne change que si la draft, le filtre ou ma liste changent.
+let cached = { key: null, value: null };
+function analysis(d) {
+  const key = [d, state.mine, state.pool];
+  if (!cached.key || key.some((k, i) => k !== cached.key[i])) cached = { key, value: analyse(d) };
+  return cached.value;
+}
+
+const balance = (d) => verdict({ ctx: context(d.mapId), us: squad(d.us), them: squad(d.them) });
+
+/** Tient le journal à jour : une draft y entre une fois terminée, ou dès qu'un conseil est signalé. */
+function journalise() {
+  const d = state.draft;
+  if (!d || !state.meta || !(d.phase === 'done' || state.meta.wrong.length > 0)) return;
+  const edge = d.phase === 'done' ? Math.round(balance(d).total * 100) / 100 : null;
+  state.history = record(state.history, entry(d, { ...state.meta, edge }));
 }
 
 // ——— Réglages ——————————————————————————————————————————————————————————
@@ -124,6 +190,49 @@ function renderSetup() {
   $('apercu').innerHTML = top.map((r, i) => `
     <li><span class="n">${i + 1}</span><span class="name">${esc(r.brawler.name)}</span><span class="why">${esc((r.reasons.find((x) => x.pts > 0) ?? r.reasons[0]).text)}</span></li>`).join('');
   $('reprendre').hidden = !state.previous;
+  renderPool();
+  renderJournal();
+  $('source').textContent = `Chiffres (PV, portée, dégâts, gadgets, pouvoirs stars) relevés sur le wiki Brawl Stars le ${STATS_DATE.split('-').reverse().join('/')}, au niveau 1.`;
+}
+
+function renderPool() {
+  const n = state.pool.size;
+  $('resume-pool').textContent = n ? `${n} brawler${n > 1 ? 's' : ''} coché${n > 1 ? 's' : ''}` : 'Aucun coché : tous les brawlers sont proposés';
+  $('choix-pool').innerHTML = ALPHABETICAL.map((b) => `
+    <button type="button" class="tile" aria-pressed="${state.pool.has(b.id)}" data-act="mine" data-id="${b.id}">${esc(b.name)}</button>`).join('');
+  $('pool-vide').hidden = n === 0;
+}
+
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+const NAMES = {
+  name: (id) => sheet(id).name,
+  map: (id) => MAP_BY_ID.get(id)?.name ?? id,
+  mode: (id) => MODE_BY_ID.get(id)?.name ?? id,
+};
+
+function renderJournal() {
+  const s = summary(state.history);
+  const box = $('journal-corps');
+  if (s.drafts === 0) {
+    box.innerHTML = '<p class="hint">Aucune draft terminée pour l’instant. À la fin d’une draft, note le résultat du match : le journal dira si les conseils tiennent sur tes vraies parties.</p>';
+    return;
+  }
+  const line = (label, r) => (r.wins + r.losses ? `<li>${label} : ${plural(r.wins, 'victoire')}, ${plural(r.losses, 'défaite')}</li>` : '');
+  box.innerHTML = `
+    <p class="journal-total">${plural(s.drafts, 'draft')} · ${plural(s.wins, 'victoire')}, ${plural(s.losses, 'défaite')}</p>
+    <ul class="journal-lines">
+      ${line('Quand le bilan nous donnait l’avantage', s.ahead)}
+      ${line('Quand il le donnait à l’adversaire', s.behind)}
+      ${s.flagged ? `<li>${plural(s.flagged, 'conseil')} signalé${s.flagged > 1 ? 's' : ''} comme faux</li>` : ''}
+    </ul>
+    <button type="button" class="ghost" data-act="journal-open" aria-expanded="${state.journalOpen}">${state.journalOpen ? 'Masquer le journal' : 'Voir le journal à copier'}</button>
+    ${state.journalOpen ? `
+      <p class="hint">Colle ce texte dans la conversation pour faire ajuster les règles sur tes parties.</p>
+      <textarea id="journal-texte" readonly rows="10" aria-label="Journal des drafts">${esc(report(state.history, NAMES))}</textarea>
+      <div class="journal-actions">
+        <button type="button" class="ghost" data-act="journal-copy" id="journal-copier">Copier</button>
+        <button type="button" class="ghost danger" data-act="journal-clear">${state.confirmClear ? 'Confirmer : tout effacer' : 'Vider le journal'}</button>
+      </div>` : ''}`;
 }
 
 // ——— Draft —————————————————————————————————————————————————————————————
@@ -181,8 +290,43 @@ const HP = ['', 'très fragile', 'fragile', 'moyen', 'solide', 'tank'];
 const RANGE = ['', 'mêlée', 'courte', 'moyenne', 'longue', 'très longue'];
 const DMG = ['', 'faibles', 'modestes', 'corrects', 'élevés', 'énormes'];
 
-function detail(r) {
+const num = (n) => String(n).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+/** Les vrais chiffres du brawler, quand ils ont été relevés. */
+function numbers(b) {
+  const st = b.stats;
+  if (!st) return '';
+  const parts = [
+    st.hp && `${num(st.hp)} PV`,
+    st.range && `portée ${num(st.range)} cases`,
+    st.hit && (st.hits > 1 && st.hits <= 12 ? `attaque ${st.hits} × ${num(st.hit)}` : `attaque ${num(st.hit)}`),
+    st.reload && `recharge ${num(st.reload)} s`,
+  ].filter(Boolean);
+  return `<p class="numbers">${parts.join(' · ')}</p>`;
+}
+
+/** Gadgets et pouvoirs stars, avec celui conseillé face à `foes` quand l'un répond mieux. */
+function kit(b, foes, ctx) {
+  const out = loadout(b, foes, ctx);
+  if (!out) return '';
+  const line = (label, choice) => (choice.options.length ? `
+    <div class="kit-line">
+      <dt>${label}</dt>
+      <dd>
+        ${choice.options.map((o) => `<span class="opt ${o.name === choice.pick ? 'best' : ''}">${esc(o.name)}${o.fx.length ? `<small>${o.fx.map((f) => FX[f]).join(', ')}</small>` : ''}</span>`).join('')}
+        ${choice.pick ? `<em>Prends ${esc(choice.pick)} : ${esc(choice.why)}.</em>` : ''}
+      </dd>
+    </div>` : '');
+  return `<dl class="kit">${line('Gadget', out.gadget)}${line('Pouvoir star', out.starPower)}</dl>`;
+}
+
+function detail(r, d) {
   const b = r.brawler;
+  const side = turn(d);
+  const kind = d.phase === 'bans' ? 'ban' : 'pick';
+  const flagged = state.meta?.wrong.some((w) => w.id === b.id && w.kind === kind);
+  // L'équipement se choisit contre leur équipe ; pour un ban ou un pick adverse, seuls la carte et le mode comptent.
+  const foes = side === 'us' ? squad(d.them) : [];
   return `
     <div class="detail">
       <div class="reasons">${r.reasons.map(reasonLine).join('')}</div>
@@ -192,14 +336,47 @@ function detail(r) {
         <dt>Portée</dt><dd>${pips(b.range)} ${RANGE[b.range]}</dd>
         <dt>Dégâts</dt><dd>${pips(b.dmg)} ${DMG[b.dmg]}</dd>
       </dl>
+      ${numbers(b)}
       ${b.tags.length ? `<ul class="taglist">${b.tags.map((t) => `<li>${esc(TAGS[t])}</li>`).join('')}</ul>` : ''}
+      ${kit(b, foes, context(d.mapId))}
+      ${side === 'them' ? '' : `<button type="button" class="flagbtn" data-act="flag" data-id="${b.id}" aria-pressed="${Boolean(flagged)}">${flagged ? 'Signalé comme faux · annuler' : 'Ce conseil me paraît faux'}</button>`}
     </div>`;
 }
 
-function renderRanking(d, ranked) {
+const take2 = (e) => `
+  <button type="button" class="duo-pick" data-act="take" data-src="rank" data-id="${e.brawler.id}">
+    <span class="name">${esc(e.brawler.name)}</span><span class="score">${fmt(e.score)}</span>
+  </button>`;
+
+function renderScope(d, info) {
+  const box = $('portee');
+  box.hidden = !(turn(d) === 'us' && state.pool.size > 0);
+  if (box.hidden) return;
+  box.innerHTML = `
+    <div class="segmented small" id="choix-portee" role="radiogroup" aria-label="Brawlers proposés">
+      <button type="button" role="radio" aria-checked="${state.mine}" data-act="scope" data-id="mine">Mes brawlers</button>
+      <button type="button" role="radio" aria-checked="${!state.mine}" data-act="scope" data-id="all">Tous</button>
+    </div>
+    ${info.fallback ? '<p class="hint">Aucun de tes brawlers n’est disponible : tous sont proposés.</p>' : ''}`;
+}
+
+function renderDuo(d, info) {
+  const box = $('duo');
+  box.hidden = !info.duo;
+  if (box.hidden) return;
+  const [first, second] = info.duo.pair;
+  const link = second.reasons.find((r) => r.rule.startsWith('syn-') && r.pts > 0) ?? second.reasons.find((r) => r.rule === 'gap');
+  box.innerHTML = `
+    <h2>Deux picks d’affilée : le meilleur duo</h2>
+    <div class="duo-picks">${take2(first)}<span class="plus-sign" aria-hidden="true">+</span>${take2(second)}</div>
+    <p class="hint">${link ? `${esc(second.brawler.name)} : ${esc(lower(link.text))}. ` : ''}Touche l’un, puis l’autre.</p>`;
+}
+
+function renderRanking(d, info) {
+  const ranked = info.ranked;
   const side = turn(d);
   const title = d.phase === 'bans' ? 'À bannir en priorité'
-    : side === 'us' ? 'Meilleurs choix pour nous'
+    : side === 'us' ? (info.filtered ? 'Meilleurs choix parmi mes brawlers' : 'Meilleurs choix pour nous')
       : side === 'them' ? 'Ce qu’ils risquent de prendre' : '';
   $('titre-classement').textContent = title;
   $('titre-classement').parentElement.hidden = d.phase === 'done';
@@ -211,6 +388,8 @@ function renderRanking(d, ranked) {
   $('classement').innerHTML = shown.map((r, i) => {
     const b = r.brawler;
     const open = state.open.has(b.id);
+    const answer = info.answers?.get(b.id);
+    const because = answer?.reasons.find((x) => x.pts > 0);
     return `
       <li class="row">
         <div class="row-head">
@@ -220,10 +399,11 @@ function renderRanking(d, ranked) {
             <span class="score">${fmt(r.score)}</span>
             <span class="bar"><i style="width:${Math.max(0, Math.min(100, (r.score / best) * 100)).toFixed(0)}%"></i></span>
             ${open ? '' : `<span class="reasons">${r.reasons.slice(0, 3).map(reasonLine).join('')}</span>`}
+            ${answer ? `<span class="answer"><b>S’ils le prennent, réponds ${esc(answer.brawler.name)}</b>${because ? ` — ${esc(lower(because.text))}` : ''}</span>` : ''}
           </button>
           <button type="button" class="row-info" data-act="info" data-id="${b.id}" aria-expanded="${open}">Fiche<span class="visually-hidden"> de ${esc(b.name)}</span></button>
         </div>
-        ${open ? detail(r) : ''}
+        ${open ? detail(r, d) : ''}
       </li>`;
   }).join('');
   $('voir-plus').hidden = state.limit >= ranked.length;
@@ -245,22 +425,34 @@ function renderVerdict(d) {
   if (box.hidden) return;
   const ctx = context(d.mapId);
   const them = squad(d.them);
-  let total = 0;
-  const duels = squad(d.us).map((b) => {
-    const reasons = them.flatMap((e) => matchup(b, e, ctx).reasons).sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
-    const score = reasons.reduce((s, r) => s + r.pts, 0);
-    total += score;
+  const { total, duels } = balance(d);
+  const gear = (label, choice) => (choice.options.length ? `
+    <span class="gear"><b>${label}</b> ${choice.pick
+    ? `${esc(choice.pick)} — ${esc(choice.why)}`
+    : `au choix (${choice.options.map((o) => esc(o.name)).join(' ou ')})`}</span>` : '');
+  const cards = duels.map(({ brawler: b, score, reasons }) => {
+    const out = loadout(b, them, ctx);
     return `
       <div class="duel">
         <h3><span>${esc(b.name)}</span><span>${fmt(score)}</span></h3>
         <div class="reasons">${reasons.length ? reasons.slice(0, 4).map(reasonLine).join('') : reasonLine({ pts: 0, text: 'Aucun duel marqué face à leur équipe' })}</div>
+        ${out ? `<p class="gears">${gear('Gadget', out.gadget)}${gear('Pouvoir star', out.starPower)}</p>` : ''}
       </div>`;
   }).join('');
   const lead = total > 1.5 ? ['us', 'Avantage pour nous'] : total < -1.5 ? ['them', 'Avantage pour eux'] : ['', 'Draft équilibrée'];
+  const result = state.meta?.result ?? null;
   box.innerHTML = `
     <h2>Bilan des duels${onlyListed([...d.us, ...d.them]).length < 6 ? ' · brawlers hors liste non comptés' : ''}</h2>
     <p class="headline ${lead[0]}">${lead[1]} <span>${fmt(total)}</span></p>
-    ${duels}`;
+    ${cards}
+    <div class="result">
+      <h3>Et le match ?</h3>
+      <div class="segmented small" id="choix-resultat" role="radiogroup" aria-label="Résultat du match">
+        <button type="button" role="radio" aria-checked="${result === 'win'}" data-act="result" data-id="win">Victoire</button>
+        <button type="button" role="radio" aria-checked="${result === 'loss'}" data-act="result" data-id="loss">Défaite</button>
+      </div>
+      <p class="hint">${result ? 'Noté dans le journal, sur l’écran de départ.' : 'Note le résultat après la partie : le journal dira si les conseils tiennent.'}</p>
+    </div>`;
 }
 
 const OTHER_TILE = '<button type="button" class="tile other" data-act="other">Un brawler absent de la liste</button>';
@@ -291,10 +483,12 @@ function render() {
   $('ecran-reglages').hidden = Boolean(d);
   $('ecran-draft').hidden = !d;
   if (!d) { renderSetup(); return; }
-  const ranked = ranking(d);
+  const info = analysis(d);
   renderBoard(d);
   renderTurn(d);
-  renderRanking(d, ranked);
+  renderScope(d, info);
+  renderDuo(d, info);
+  renderRanking(d, info);
   renderGaps(d);
   renderVerdict(d);
   $('tous').hidden = d.phase === 'done';
@@ -318,6 +512,7 @@ function commit(next, { keepScroll = false } = {}) {
   $('recherche').value = '';
   const grew = next && before && next.log.length > before.log.length ? next.log[next.log.length - 1] : null;
   state.landed = grew && grew.t === 'pick' ? grew.id : null;
+  journalise();
   save();
   render();
   if (!keepScroll) window.scrollTo(0, 0);
@@ -353,6 +548,46 @@ const ACTIONS = {
   other: (_, el) => take(nextPlaceholder(state.draft), el),
   start: () => commit(startPicks(state.draft)),
   undo: () => commit(undo(state.draft)),
+  scope: (id) => { state.mine = id === 'mine'; state.limit = PAGE; save(); render(); },
+  mine: (id) => {
+    // Un nouvel ensemble : le calcul en cache voit que la liste a changé.
+    const next = new Set(state.pool);
+    if (!next.delete(id)) next.add(id);
+    state.pool = next;
+    save();
+    renderPool();
+    document.querySelector(`#choix-pool [data-id="${id}"]`)?.focus();
+  },
+  flag: (id) => {
+    const kind = state.draft.phase === 'bans' ? 'ban' : 'pick';
+    state.meta = { ...state.meta, wrong: toggleWrong(state.meta.wrong, id, kind) };
+    journalise();
+    save();
+    render();
+    document.querySelector(`.flagbtn[data-id="${id}"]`)?.focus();
+  },
+  result: (id) => {
+    state.meta = { ...state.meta, result: state.meta.result === id ? null : id };
+    journalise();
+    save();
+    render();
+  },
+  'journal-open': () => { state.journalOpen = !state.journalOpen; state.confirmClear = false; renderJournal(); },
+  'journal-copy': async () => {
+    const area = $('journal-texte');
+    let done = false;
+    try { await navigator.clipboard.writeText(area.value); done = true; } catch { /* presse-papiers refusé : on sélectionne le texte */ }
+    if (!done) { area.focus(); area.select(); }
+    $('journal-copier').textContent = done ? 'Copié' : 'Sélectionné : copie-le à la main';
+  },
+  'journal-clear': () => {
+    if (!state.confirmClear) { state.confirmClear = true; renderJournal(); return; }
+    state.history = [];
+    state.confirmClear = false;
+    state.journalOpen = false;
+    save();
+    renderJournal();
+  },
   info: (id) => {
     if (!state.open.delete(id)) state.open.add(id);
     render();
@@ -382,9 +617,22 @@ function start(data) {
     ACTIONS[target.dataset.act](target.dataset.id);
     document.querySelector(`#${group.id} [data-id="${target.dataset.id}"]`)?.focus();
   });
-  $('commencer').addEventListener('click', () => commit(createDraft(state.setup)));
-  $('nouvelle').addEventListener('click', () => { state.previous = keepPrevious(state.previous, state.draft); commit(null); });
-  $('reprendre').addEventListener('click', () => commit(state.previous));
+  $('commencer').addEventListener('click', () => {
+    state.meta = notes(null, Date.now());
+    commit(createDraft(state.setup));
+  });
+  $('nouvelle').addEventListener('click', () => {
+    const kept = keepPrevious(state.previous, state.draft);
+    if (kept === state.draft) state.previousMeta = state.meta;
+    state.previous = kept;
+    state.meta = null;
+    commit(null);
+  });
+  $('reprendre').addEventListener('click', () => {
+    state.meta = state.previousMeta ?? notes(null, Date.now());
+    commit(state.previous);
+  });
+  $('pool-vide').addEventListener('click', () => { state.pool = new Set(); save(); renderPool(); });
   $('voir-plus').addEventListener('click', () => { state.limit += 12; render(); });
   $('recherche').addEventListener('input', (event) => { state.query = event.target.value; renderResults(state.draft); });
   render();

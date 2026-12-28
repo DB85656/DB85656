@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aide à la draft Brawl Stars</title>
-<meta name="claude:search" content="Outil de draft pour le mode classé de Brawl Stars, pensé pour le téléphone. On choisit le mode et la carte, on touche les bans puis les picks dans l'ordre 1-2-2-1, et la page classe les brawlers restants avec les raisons : contres, carte, mode, manques de l'équipe. Feuille de match claire ou sombre, équipe bleue contre équipe rouge. Aussi appelé draft helper, aide au pick, counter picker.">
+<meta name="claude:search" content="Outil de draft pour le mode classé de Brawl Stars, pensé pour le téléphone. On choisit le mode et la carte, on touche les bans puis les picks dans l'ordre 1-2-2-1, et la page classe les brawlers restants avec les raisons : contres, carte, mode, manques de l'équipe, réponse adverse probable. Elle prépare la réponse pendant le tour adverse, conseille gadget et pouvoir star, se limite aux brawlers que l'on joue et tient un journal des résultats. Feuille de match claire ou sombre, équipe bleue contre équipe rouge. Aussi appelé draft helper, aide au pick, counter picker.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <!-- Polices chargées sans bloquer l'affichage : hors ligne, la page reste utilisable avec les polices du téléphone. -->
@@ -41,7 +41,22 @@
       <ol id="apercu" class="preview-list"></ol>
     </aside>
 
-    <p class="fineprint">Outil de fan, sans lien avec Supercell. Les fiches des brawlers sont écrites à la main et peuvent dater : celles marquées « à vérifier » sont les moins sûres.</p>
+    <section class="panel" aria-labelledby="titre-pool">
+      <h2 id="titre-pool">Mes brawlers</h2>
+      <details id="mes-brawlers" class="fold">
+        <summary><span id="resume-pool"></span></summary>
+        <p class="hint">Coche ceux que tu joues : pendant la draft, les conseils pour ton pick se limiteront à eux. Un bouton permet de revenir à tous les brawlers, pour conseiller un coéquipier.</p>
+        <div id="choix-pool" class="grid"></div>
+        <button id="pool-vide" class="ghost" type="button">Tout décocher</button>
+      </details>
+    </section>
+
+    <section class="panel" aria-labelledby="titre-journal">
+      <h2 id="titre-journal">Journal de mes drafts</h2>
+      <div id="journal-corps" class="journal"></div>
+    </section>
+
+    <p class="fineprint"><span id="source"></span> Outil de fan, sans lien avec Supercell : les conseils sont déduits des capacités de chaque brawler, pas de statistiques de victoire.</p>
   </section>
 
   <section id="ecran-draft" class="screen" hidden>
@@ -55,6 +70,9 @@
       </label>
       <div id="resultats" class="grid" hidden></div>
     </div>
+
+    <div id="portee" class="scope" hidden></div>
+    <section id="duo" class="duo" hidden></section>
 
     <section aria-labelledby="titre-classement">
       <h2 id="titre-classement" class="section-title"></h2>

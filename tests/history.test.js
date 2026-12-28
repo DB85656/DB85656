@@ -71,3 +71,20 @@ test('the report is plain text someone else can read, with names instead of ids'
   assert.match(text, /Conseils jugés faux : A \(pick\), X \(ban\)/);
   assert.match(report([], names), /Aucune draft/);
 });
+
+test('the notes of the draft in progress load back clean, or fresh when unreadable', async () => {
+  const { notes } = await import('../src/history.js');
+  const good = { at: 5, result: 'win', wrong: [{ id: 'a', kind: 'ban' }] };
+  assert.deepEqual(notes(good, 99), good);
+  assert.deepEqual(notes({ at: 5, result: 'draw', wrong: [{ id: 1, kind: 'ban' }, { id: 'b', kind: 'pick' }, null] }, 99), { at: 5, result: null, wrong: [{ id: 'b', kind: 'pick' }] });
+  assert.deepEqual(notes(null, 99), { at: 99, result: null, wrong: [] });
+  assert.deepEqual(notes({ at: 'soon' }, 99), { at: 99, result: null, wrong: [] });
+});
+
+test('flagging an advice twice takes the flag back', async () => {
+  const { toggleWrong } = await import('../src/history.js');
+  const once = toggleWrong([], 'a', 'ban');
+  assert.deepEqual(once, [{ id: 'a', kind: 'ban' }]);
+  assert.deepEqual(toggleWrong(once, 'a', 'pick'), [{ id: 'a', kind: 'ban' }, { id: 'a', kind: 'pick' }]);
+  assert.deepEqual(toggleWrong(once, 'a', 'ban'), []);
+});

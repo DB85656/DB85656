@@ -360,3 +360,25 @@ test('a filled gap reads as a sentence', () => {
   const gaps = teamGaps([mk({ dmg: 2 })], [], ctx());
   assert.equal(gaps.find((g) => g.id === 'damage').text, 'trop peu de dégâts');
 });
+
+test('verdict: the final balance adds up every duel of our team against theirs', async () => {
+  const { verdict } = await import('../src/engine.js');
+  const sniper = mk({ range: 5 }), plain = mk(), other = mk();
+  const v = verdict({ ctx: ctx(), us: [sniper, other], them: [plain] });
+  assert.equal(v.total, 1.5);
+  assert.deepEqual(v.duels.map((d) => d.score), [1.5, 0]);
+  assert.equal(v.duels[0].brawler, sniper);
+  assert.match(v.duels[0].reasons[0].text, new RegExp(plain.name));
+  assert.deepEqual(v.duels[1].reasons, []);
+  assert.equal(verdict({ ctx: ctx(), us: [], them: [plain] }).total, 0);
+});
+
+test('matchup: a duel already worked out is reused, and nobody can alter it', () => {
+  const a = mk({ range: 5 }), b = mk(), c = ctx();
+  const first = matchup(a, b, c);
+  assert.equal(matchup(a, b, c), first);
+  assert.throws(() => first.reasons.push({ pts: 9 }), TypeError);
+  assert.throws(() => { first.reasons[0].pts = 9; }, TypeError);
+  // Une autre carte donne un autre duel : la mémoire ne les confond pas.
+  assert.notEqual(matchup(a, b, ctx('knockout', { open: 2 })).score, first.score);
+});

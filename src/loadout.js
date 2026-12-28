@@ -5,7 +5,6 @@
 
 const has = (b, ...tags) => tags.some((t) => b.tags.includes(t));
 const isTank = (b) => b.hp >= 4 && b.range <= 2;
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Besoins créés par un adversaire précis.
 const FOE_NEEDS = [
@@ -60,7 +59,7 @@ function choose(options = [], needs) {
   return {
     options: scored.map(({ name, fx, score }) => ({ name, fx, score })),
     pick: clear ? ranked[0].name : null,
-    why: main ? cap(main.need.text) : null,
+    why: main ? main.need.text : null,
   };
 }
 

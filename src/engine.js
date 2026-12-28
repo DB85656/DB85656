@@ -127,16 +127,34 @@ export function threat(a, b, ctx) {
   return out;
 }
 
+// Un duel ne dépend que des deux fiches et de la carte : on ne le calcule qu'une fois.
+// Les résultats sont partagés entre tous les classements, donc figés.
+const duels = new WeakMap();
+
+function remembered(a, b, map, compute) {
+  let byA = duels.get(map);
+  if (!byA) duels.set(map, byA = new WeakMap());
+  let byB = byA.get(a);
+  if (!byB) byA.set(a, byB = new WeakMap());
+  let result = byB.get(b);
+  if (!result) byB.set(b, result = compute());
+  return result;
+}
+
+const frozen = (score, reasons) => Object.freeze({ score, reasons: Object.freeze(reasons.map(Object.freeze)) });
+
 /** Bilan du duel vu par `a` : ce qu'il fait à `b`, moins ce que `b` lui fait. */
 export function matchup(a, b, ctx) {
-  const reasons = [
-    ...threat(a, b, ctx).map(({ pts, rule, text }) => ({ pts, rule, text })),
-    ...threat(b, a, ctx).map(({ pts, rule, against }) => ({ pts: -pts, rule, text: against })),
-  ];
-  const total = sum(reasons);
-  if (Math.abs(total) <= DUEL_CAP) return { score: total, reasons };
-  const k = DUEL_CAP / Math.abs(total);
-  return { score: Math.sign(total) * DUEL_CAP, reasons: reasons.map((r) => ({ ...r, pts: r.pts * k })) };
+  return remembered(a, b, ctx.map, () => {
+    const reasons = [
+      ...threat(a, b, ctx).map(({ pts, rule, text }) => ({ pts, rule, text })),
+      ...threat(b, a, ctx).map(({ pts, rule, against }) => ({ pts: -pts, rule, text: against })),
+    ];
+    const total = sum(reasons);
+    if (Math.abs(total) <= DUEL_CAP) return frozen(total, reasons);
+    const k = DUEL_CAP / Math.abs(total);
+    return frozen(Math.sign(total) * DUEL_CAP, reasons.map((r) => ({ ...r, pts: r.pts * k })));
+  });
 }
 
 // ——— Carte et mode ————————————————————————————————————————————————————
@@ -343,4 +361,13 @@ export function scoreBan({ ctx, pool, firstPick }) {
     }
     return tally(b, reasons);
   }).sort(byScore);
+}
+
+/** Bilan d'une draft terminée : les duels de chacun de nos brawlers face à leur équipe. */
+export function verdict({ ctx, us, them }) {
+  const duels = us.map((b) => {
+    const reasons = them.flatMap((e) => matchup(b, e, ctx).reasons).sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
+    return { brawler: b, score: sum(reasons), reasons };
+  });
+  return { total: duels.reduce((s, d) => s + d.score, 0), duels };
 }

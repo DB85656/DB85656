@@ -58,7 +58,15 @@ qui en déduisent les contres.
 
 ## Limite connue
 
-La liste des 111 brawlers (jusqu'à décembre 2026) a été vérifiée par recherche
-web. Les fiches des brawlers sortis depuis fin 2025 sont écrites d'après des
-guides en ligne et marquées « à vérifier ». Les équilibrages récents sont à
-corriger dans `src/data/brawlers.js`.
+Les PV, la portée et la liste des gadgets et pouvoirs stars viennent du wiki
+Brawl Stars (`tools/fetch-wiki.mjs`). Les dégâts (1 à 5), les étiquettes et les
+traits des cartes restent des estimations écrites à la main, et l'effet de
+chaque gadget est déduit de sa description par mots-clés. Les poids des règles
+sont des choix de conception : le journal des drafts sert à les confronter aux
+vraies parties.
+
+## Ajouts du 28 décembre 2026
+
+Liste « mes brawlers », anticipation de la réponse adverse, duo pour deux
+picks d'affilée, réponses préparées pendant le tour adverse, conseil de gadget
+et de pouvoir star, journal des résultats.

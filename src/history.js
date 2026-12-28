@@ -27,6 +27,19 @@ export const forget = (list, at) => (list.some((x) => x.at === at) ? list.filter
 
 // Au-delà, l'instant n'est plus une date valide.
 const MAX_TIME = 8.64e15;
+/**
+ * Tient le journal à jour pour la draft `d` et ses notes `meta` ; `edge` est le
+ * bilan annoncé d'une draft terminée. Une draft terminée y a sa ligne. Un pick
+ * annulé la retire, sauf si un résultat est noté : le match a été joué, la ligne
+ * reste telle quelle. Une draft en cours n'y figure que si un conseil est signalé.
+ */
+export function update(list, d, meta, edge) {
+  if (d.phase === 'done') return record(list, entry(d, { ...meta, edge }));
+  if (meta.result) return list;
+  if (meta.wrong.length === 0) return forget(list, meta.at);
+  return record(list, entry(d, { ...meta, result: null, edge: null }));
+}
+
 const ids = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
 function valid(e, { mapIds }) {

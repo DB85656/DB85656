@@ -17,7 +17,7 @@ const bestFor = (args) => scorePick({ ...args, enemyPicksLeft: 0 })[0] ?? null;
  * quand elle coûte plus cher que lui ; sinon l'avertissement reste. Jamais les deux :
  * ce serait compter deux fois le même danger.
  */
-export function anticipate({ ctx, allies, enemies, pool, ranked, depth = 15 }) {
+export function anticipate({ ctx, allies, enemies, pool, ranked, depth = 10 }) {
   const before = bestFor({ ctx, allies: enemies, enemies: allies, pool });
   if (!before) return ranked;
   const head = ranked.slice(0, depth).map((entry) => {
@@ -47,7 +47,7 @@ export function anticipate({ ctx, allies, enemies, pool, ranked, depth = 15 }) {
  * pris ; le partenaire en est la tête, pour que le duo annoncé et le
  * classement suivant disent la même chose.
  */
-export function bestPair({ ranked, next, depth = 5 }) {
+export function bestPair({ ranked, next, depth = 4 }) {
   let best = null;
   for (const first of ranked.slice(0, depth)) {
     const second = next(first.brawler)[0];
@@ -61,13 +61,16 @@ export function bestPair({ ranked, next, depth = 5 }) {
 /**
  * Pendant leur tour : pour chacun de leurs picks probables (`likely`), notre
  * meilleure réponse, calculée d'avance. `rank(b)` : le classement que la page
- * nous montrera s'ils prennent `b`. `why` : la raison de cette réponse qui
- * parle de leur pick, s'il y en a une.
+ * nous montrera s'ils prennent `b`. `pair(b)` : le duo (résultat de bestPair)
+ * que la page annoncera si deux de nos picks suivent, sinon null ; la réponse
+ * est alors ce duo. `why` : la raison de la réponse qui parle de leur pick,
+ * s'il y en a une.
  */
-export function forecast({ likely, rank }) {
+export function forecast({ likely, rank, pair = () => null }) {
   return likely.map((pick) => {
-    const answer = rank(pick.brawler)[0] ?? null;
+    const duo = pair(pick.brawler);
+    const answer = duo ? duo.pair[0] : rank(pick.brawler)[0] ?? null;
     const about = answer?.reasons.find((r) => r.pts > 0 && r.vs === pick.brawler.id);
-    return { pick, answer, why: about?.text ?? null };
+    return { pick, answer, partner: duo ? duo.pair[1] : null, why: about?.text ?? null };
   });
 }

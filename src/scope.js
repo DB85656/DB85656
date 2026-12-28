@@ -22,6 +22,19 @@ export function scopeFilter({ scope, mine, us, free }) {
   };
 }
 
+/**
+ * Le réglage après un appui sur « Mes brawlers » ('mine') ou « Tous » ('all').
+ * Revenir à « Mes brawlers » avant d'avoir choisi rend le mode automatique ;
+ * le demander après avoir choisi force la limite. Toucher l'option déjà en
+ * vigueur ne change rien.
+ */
+export function nextScope({ scope, tapped, mine, us }) {
+  const { wanted } = scopeFilter({ scope, mine, us, free: [] });
+  if ((tapped === 'mine') === wanted) return scope;
+  if (tapped !== 'mine') return 'all';
+  return us.some((id) => mine.has(id)) ? 'mine' : 'auto';
+}
+
 /** Minuscule en début de phrase, sauf si la phrase commence par un nom propre de `names`. */
 export function lowerFirst(text, names) {
   const proper = names.some((n) => text.startsWith(n) && !/^\p{L}/u.test(text.slice(n.length)));

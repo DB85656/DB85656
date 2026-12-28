@@ -10,8 +10,8 @@ import {
 import { scorePick, scoreBan, teamGaps, verdict } from './engine.js';
 import { anticipate, bestPair, forecast } from './plan.js';
 import { loadout } from './loadout.js';
-import { entry, record, forget, loadHistory, summary, report, notes, toggleWrong } from './history.js';
-import { scopeFilter, lowerFirst } from './scope.js';
+import { update, loadHistory, summary, report, notes, toggleWrong } from './history.js';
+import { scopeFilter, nextScope, lowerFirst } from './scope.js';
 import { serialize, loadDraft, loadPool, placeholderId, onlyListed, keepPrevious } from './store.js';
 import { filterByName } from './search.js';
 
@@ -46,6 +46,7 @@ const state = {
   limit: PAGE,
   landed: null,
   lastCommit: 0,
+  lastResult: 0,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -91,7 +92,8 @@ function restore(data) {
   state.draft = saved.draft ? loadDraft(saved.draft, KNOWN) : null;
   state.previous = saved.previous ? loadDraft(saved.previous, KNOWN) : null;
   state.meta = state.draft ? notes(saved.meta, Date.now()) : null;
-  state.previousMeta = state.previous ? notes(saved.previousMeta, Date.now()) : null;
+  // Une sauvegarde d'avant le journal n'a pas de notes : chaque draft reçoit son propre instant.
+  state.previousMeta = state.previous ? notes(saved.previousMeta, Date.now() - 1) : null;
   state.pool = new Set(loadPool(saved.pool, KNOWN.brawlerIds));
   // Les sauvegardes d'avant notaient seulement « mes brawlers » ou « tous ».
   state.scope = ['auto', 'mine', 'all'].includes(saved.scope) ? saved.scope : saved.mine === false ? 'all' : 'auto';
@@ -123,6 +125,9 @@ function ourRanking(d) {
   return { ranked: theirLeft > 0 ? anticipate({ ...args, ranked: base }) : base, may };
 }
 
+/** Le duo conseillé quand deux de nos picks se suivent dans l'état `d`. */
+const duoFor = (d, ranked = ourRanking(d).ranked) => bestPair({ ranked, next: (b) => ourRanking(enter(d, b.id)).ranked });
+
 /**
  * Tout ce que la page affiche pour l'état `d` : classement, duo, réponses prêtes.
  * Le duo et les réponses sont lus dans le classement de l'état suivant : ce
@@ -141,17 +146,19 @@ function analyse(d) {
 
   if (side === 'them') {
     const ranked = scorePick({ ctx, pool: free, allies: squad(d.them), enemies: squad(d.us), enemyPicksLeft: picksLeft(d, 'us') });
-    // Une réponse n'est prête que si notre tour suit aussitôt leur pick.
+    // Une réponse n'est prête que si notre tour suit aussitôt leur pick ; si
+    // deux de nos picks suivent, c'est le duo que la page annoncera alors.
+    const ours = (b) => { const after = enter(d, b.id); return turn(after) === 'us' ? after : null; };
     const ready = forecast({
       likely: ranked.slice(0, 3),
-      rank: (b) => { const after = enter(d, b.id); return turn(after) === 'us' ? ourRanking(after).ranked : []; },
+      rank: (b) => { const after = ours(b); return after ? ourRanking(after).ranked : []; },
+      pair: (b) => { const after = ours(b); return after && streak(after) === 2 ? duoFor(after) : null; },
     }).filter((line) => line.answer);
     return { ranked, answers: new Map(ready.map((line) => [line.pick.brawler.id, line])), may: ready.length ? mineFilter(d, free) : null };
   }
 
   const { ranked, may } = ourRanking(d);
-  const duo = streak(d) === 2 ? bestPair({ ranked, next: (b) => ourRanking(enter(d, b.id)).ranked }) : null;
-  return { ranked, duo, may };
+  return { ranked, duo: streak(d) === 2 ? duoFor(d, ranked) : null, may };
 }
 
 // Le calcul ne change que si la draft, le filtre ou ma liste changent.
@@ -168,11 +175,8 @@ const balance = (d) => verdict({ ctx: context(d.mapId), us: squad(d.us), them: s
 function journalise() {
   const d = state.draft;
   if (!d || !state.meta) return;
-  const done = d.phase === 'done';
-  // Un pick annulé ou un signalement retiré : la ligne n'a plus lieu d'être.
-  if (!done && state.meta.wrong.length === 0) { state.history = forget(state.history, state.meta.at); return; }
-  const edge = done ? Math.round(balance(d).total * 100) / 100 : null;
-  state.history = record(state.history, entry(d, { ...state.meta, result: done ? state.meta.result : null, edge }));
+  const edge = d.phase === 'done' ? Math.round(balance(d).total * 100) / 100 : null;
+  state.history = update(state.history, d, state.meta, edge);
 }
 
 // ——— Réglages ——————————————————————————————————————————————————————————
@@ -373,7 +377,7 @@ function renderScope(d, info) {
   if (box.hidden) return;
   const theirs = turn(d) === 'them';
   const hint = may.fallback ? 'Aucun de tes brawlers n’est disponible : tous sont proposés.'
-    : may.relaxed ? 'Un de tes brawlers est déjà pris : les picks suivants sont proposés parmi tous.' : '';
+    : may.relaxed ? 'Notre équipe a déjà un de tes brawlers : les picks suivants sont proposés parmi tous.' : '';
   box.innerHTML = `
     ${theirs ? '<p class="hint">Réponses proposées parmi :</p>' : ''}
     <div class="segmented small" id="choix-portee" role="radiogroup" aria-label="${theirs ? 'Brawlers proposés en réponse' : 'Brawlers proposés'}">
@@ -421,7 +425,7 @@ function renderRanking(d, info) {
             <span class="score">${fmt(r.score)}</span>
             <span class="bar"><i style="width:${Math.max(0, Math.min(100, (r.score / best) * 100)).toFixed(0)}%"></i></span>
             ${open ? '' : `<span class="reasons">${r.reasons.slice(0, 3).map(reasonLine).join('')}</span>`}
-            ${ready ? `<span class="answer"><b>S’ils le prennent, réponds ${esc(ready.answer.brawler.name)}</b>${ready.why ? ` — ${esc(lower(ready.why))}` : ''}</span>` : ''}
+            ${ready ? `<span class="answer"><b>S’ils le prennent, réponds ${esc(ready.answer.brawler.name)}${ready.partner ? ` + ${esc(ready.partner.brawler.name)}` : ''}</b>${ready.why ? ` — ${esc(lower(ready.why))}` : ''}</span>` : ''}
           </button>
           <button type="button" class="row-info" data-act="info" data-id="${b.id}" aria-expanded="${open}">Fiche<span class="visually-hidden"> de ${esc(b.name)}</span></button>
         </div>
@@ -451,7 +455,7 @@ function renderVerdict(d) {
   const gear = (label, choice) => (choice.options.length ? `
     <span class="gear"><b>${label}</b> ${choice.pick
     ? `${esc(choice.pick)} — ${esc(choice.why)}`
-    : `au choix (${choice.options.map((o) => esc(o.name)).join(' ou ')})`}</span>` : '');
+    : `${choice.unread ? 'pas d’avis' : 'au choix'} (${choice.options.map((o) => esc(o.name)).join(' ou ')})`}</span>` : '');
   const cards = duels.map(({ brawler: b, score, reasons }) => {
     const out = loadout(b, them, ctx);
     return `
@@ -570,7 +574,12 @@ const ACTIONS = {
   other: (_, el) => take(nextPlaceholder(state.draft), el),
   start: () => commit(startPicks(state.draft)),
   undo: () => commit(undo(state.draft)),
-  scope: (id) => { state.scope = id === 'mine' ? 'mine' : 'all'; state.limit = PAGE; save(); render(); },
+  scope: (id) => {
+    state.scope = nextScope({ scope: state.scope, tapped: id, mine: state.pool, us: state.draft.us });
+    state.limit = PAGE;
+    save();
+    render();
+  },
   mine: (id) => {
     // Un nouvel ensemble : le calcul en cache voit que la liste a changé.
     const next = new Set(state.pool);
@@ -589,8 +598,11 @@ const ACTIONS = {
     document.querySelector(`.flagbtn[data-id="${id}"]`)?.focus();
   },
   result: (id) => {
-    // Un second appui ne retire pas le résultat : pour corriger, on touche l'autre.
-    state.meta = { ...state.meta, result: id };
+    // Un second appui retire le résultat noté par erreur, mais pas un double appui.
+    const now = performance.now();
+    if (now - state.lastResult < 2 * DOUBLE_TAP_MS) return;
+    state.lastResult = now;
+    state.meta = { ...state.meta, result: state.meta.result === id ? null : id };
     journalise();
     save();
     render();

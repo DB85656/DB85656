@@ -221,3 +221,22 @@ test('stats keeps both ends when the damage grows with range or charge', () => {
   assert.equal(angelo.hitMax, 2000);
   assert.equal(stats('{{Brawler Infobox|Health = 2800|AttackLabel = Damage|Attack = 360|Attack2 = 900}}').hitMax, undefined);
 });
+
+test('effects: making enemies hit less hard is a protection, in the wiki\'s own words', () => {
+  assert.deepEqual(effects("Crow's poison saps the strength of enemies, who deal 15% less damage while poisoned."), ['shield']);
+});
+
+test('effects: a slow is control however it is worded, never mobility', () => {
+  assert.deepEqual(effects("Enemies' movement speed is reduced by 20%."), ['control']);
+  assert.deepEqual(effects('Targets hit lose 25% of their movement speed.'), ['control']);
+});
+
+test('effects: cut heals are read in every wording, and a real heal beside them is kept', () => {
+  assert.deepEqual(effects('Enemies hit heal 50% less.'), ['antiheal']);
+  assert.deepEqual(effects('Heals allies for 500 and reduces healing of enemies by 50%.'), ['heal', 'antiheal']);
+});
+
+test('leading takes the first of several values separated by commas', () => {
+  assert.equal(leading('420,560,700'), 420);
+  assert.equal(leading('1,160'), 1160);
+});

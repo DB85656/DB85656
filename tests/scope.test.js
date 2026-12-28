@@ -49,3 +49,23 @@ test('lowerFirst lowers a sentence start but never a brawler name', () => {
   assert.equal(lowerFirst('Bea tire de plus loin', names), 'Bea tire de plus loin');
   assert.equal(lowerFirst('Beaucoup de murs', names), 'beaucoup de murs');
 });
+
+test('nextScope: "Tous" then "Mes brawlers" returns to the automatic mode, which lifts after my pick', async () => {
+  const { nextScope } = await import('../src/scope.js');
+  const mine = new Set(['a', 'z']);
+  assert.equal(nextScope({ scope: 'auto', tapped: 'all', mine, us: [] }), 'all');
+  assert.equal(nextScope({ scope: 'all', tapped: 'mine', mine, us: [] }), 'auto');
+});
+
+test('nextScope: asking for my brawlers once one is already picked forces the limit', async () => {
+  const { nextScope } = await import('../src/scope.js');
+  assert.equal(nextScope({ scope: 'auto', tapped: 'mine', mine: new Set(['a', 'z']), us: ['z'] }), 'mine');
+});
+
+test('nextScope: tapping the option already in effect changes nothing', async () => {
+  const { nextScope } = await import('../src/scope.js');
+  const mine = new Set(['a', 'z']);
+  assert.equal(nextScope({ scope: 'auto', tapped: 'mine', mine, us: [] }), 'auto');
+  assert.equal(nextScope({ scope: 'auto', tapped: 'all', mine, us: ['z'] }), 'auto');
+  assert.equal(nextScope({ scope: 'mine', tapped: 'mine', mine, us: ['z'] }), 'mine');
+});

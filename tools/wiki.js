@@ -31,7 +31,8 @@ export function infobox(page) {
 
 /** Premier nombre d'un champ : « 7.67 (Long)<br>10 (avec gadget) » → 7.67. */
 export function leading(value) {
-  const m = /\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/.exec(value ?? '');
+  // « 1,160 » est un millier ; « 420,560,700 » est une liste, dont on lit la première valeur.
+  const m = /\d{1,3},\d{3}(?![,\d])(?:\.\d+)?|\d+(?:\.\d+)?/.exec(value ?? '');
   return m ? Number(m[0].replace(/,/g, '')) : null;
 }
 
@@ -84,13 +85,13 @@ export function kit(text) {
 }
 
 // Une description qui parle de dégâts subis ou réduits : c'est une protection, pas une attaque.
-const DEFENSIVE = /\b(damage (\w+ ){0,3}(takes?|receives?|taken|received)|incoming (damage|hits)|(lose|reduc\w+) ([\w%]+ ){0,5}(their|the) damage|damage reduction|(?<!deal\w* [\w%]+ )less damage|reduc\w+ (all |any |incoming )?damage)\b/i;
+const DEFENSIVE = /\b(damage (\w+ ){0,3}(takes?|receives?|taken|received)|incoming (damage|hits)|(lose|reduc\w+) ([\w%]+ ){0,5}(their|the) damage|damage reduction|(?<!deal\w* [\w%]+ )less damage|\b(who|them|they|enem\w+|opponents?|targets?) (\w+ ){0,3}deal ([\w%]+ )?less damage|reduc\w+ (all |any |incoming )?damage)\b/i;
 const OFFENSIVE = /\b(deal\w*|does|do|adds?|gains?|extra|additional|more|bonus|increas\w+|double|triple)\b[^.]{0,30}\bdamage\b|\+\d+%? damage|damage per second|\bburn\w*|\bon fire\b|damages? (\w+ )?enemies|hurt enemies|\d+% more (?!health|speed)\w+|\bdamage (is )?(increased|boost\w*)/i;
 
 // Ralentir l'adversaire n'est pas aller plus vite soi-même.
-const SLOWS = /\b(slow\w*|reduc\w+|decreas\w+|lower\w*)\b[^.]{0,40}\bmovement speed\b/i;
+const SLOWS = /\b(slow\w*|reduc\w+|decreas\w+|lower\w*|loses?)\b[^.]{0,40}\bmovement speed\b|\bmovement speed (is |are )?(reduced|decreased|lowered|slowed)\b/i;
 // Les soins de l'adversaire sont réduits : l'inverse d'un soin.
-const ANTIHEAL = /\b(opponents?|enem(y|ies)|them|targets?)\b[^.]{0,60}\b(less healing|healing (effects? )?(is |are )?reduced)\b|\b(stops?|prevents?) (them|enemies|opponents) (from )?healing\b/i;
+const ANTIHEAL = /\b(opponents?|enem(y|ies)|them|targets?)\b[^.]{0,60}\b(less healing|healing (effects? )?(is |are )?reduced|heals? \d+% less)\b|\b(stops?|prevents?) (them|enemies|opponents) (from )?healing\b|\b(reduc\w+|block\w*|prevent\w*) (the |all )?healing\b[^.]{0,30}/gi;
 // Un leurre : les dégâts annoncés sont les siens, pas un bonus pour le brawler.
 const DECOY = /\b(clones?|illusions?|decoys?)\b/i;
 const MOVES = /\b(dash(es|ing)?|jumps?|leaps?|teleports?|(moves?|runs?) (\d+% )?faster|speed boost|travels? to|fl(y|ies) into the air)\b|\+\d+% speed/i;
@@ -100,10 +101,11 @@ const CONTROLS = /\b(slow(s|ed|ing)?|stun(s|ned|ning)?|knock(s|ed|ing)? ?(\w+ ){
 
 const EFFECTS = [
   ['mobility', (t) => MOVES.test(t) || (/\bmovement speed\b/i.test(t) && !SLOWS.test(t))],
-  ['heal', (t) => !ANTIHEAL.test(t) && HEALS.test(t)],
+  // Un soin compte s'il en reste un une fois retirée la phrase qui réduit ceux de l'adversaire.
+  ['heal', (t) => HEALS.test(t.replace(ANTIHEAL, ''))],
   ['shield', (t) => DEFENSIVE.test(t) || /\b(shield\w*|immun\w+|invulnerab\w+|untargetable)\b|\+\d+ health\b/i.test(t)],
   ['control', (t) => SLOWS.test(t) || CONTROLS.test(t)],
-  ['antiheal', ANTIHEAL],
+  ['antiheal', (t) => t.search(ANTIHEAL) >= 0],
   ['vision', /\b(reveal(s|ed|ing)?|see (all )?enemies|sight|spots? enemies)\b/i],
   ['stealth', /\b(invisib\w+|stealth\w*)\b/i],
   ['wallbreak', /\b(destroy(s|ed|ing)?|break(s|ing)?|bash(es)?) (through )?(walls?|obstacles?|cover|terrain|the environment)\b/i],

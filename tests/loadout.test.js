@@ -107,3 +107,16 @@ test('against a brawler that heals, cutting heals is worth taking', () => {
   assert.equal(starPower.pick, 'Poison');
   assert.match(starPower.why, /Medic/);
 });
+
+test('an option we could not read is reported, so the page does not call the choice free', () => {
+  const me = mk('Me', { hp: 2, range: 4, gadgets: [['Trap', 'control'], ['Mystery']], starPowers: [['A', 'heal'], ['B', 'damage']] });
+  const out = loadout(me, [diver()], ctx());
+  assert.equal(out.gadget.unread, true);
+  assert.equal(out.starPower.unread, false);
+});
+
+test('the reason tells a healer of allies from a brawler that heals itself', () => {
+  const me = mk('Me', { starPowers: [['Poison', 'antiheal'], ['Skin', 'shield']] });
+  assert.match(loadout(me, [mk('Medic', { tags: 'heal' })], ctx()).starPower.why, /Medic soigne son équipe/);
+  assert.match(loadout(me, [mk('Vamp', { tags: 'selfheal' })], ctx()).starPower.why, /Vamp se soigne/);
+});

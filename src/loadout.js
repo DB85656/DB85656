@@ -31,7 +31,7 @@ const FOE_NEEDS = [
   {
     when: (b, e) => has(e, 'heal', 'selfheal'),
     fx: { antiheal: 1.5 },
-    why: (e) => `${e.name} se soigne`,
+    why: (e) => (has(e, 'heal') ? `${e.name} soigne son équipe` : `${e.name} se soigne`),
   },
   {
     when: (b, e, ctx) => has(e, 'lob') && ctx.map.walls >= 1,
@@ -53,7 +53,7 @@ const SETTING_NEEDS = [
 const MARGIN = 1;
 
 function choose(options = [], needs) {
-  if (options.length === 0) return { options: [], pick: null, why: null };
+  if (options.length === 0) return { options: [], pick: null, why: null, unread: false };
   const scored = options.map((o) => {
     const hits = needs.map((need) => ({ need, pts: Math.max(0, ...o.fx.map((fx) => need.fx[fx] ?? 0)) })).filter((h) => h.pts > 0);
     return { name: o.name, fx: o.fx, score: hits.reduce((s, h) => s + h.pts, 0), hits };
@@ -68,6 +68,8 @@ function choose(options = [], needs) {
     options: scored.map(({ name, fx, score }) => ({ name, fx, score })),
     pick: clear ? ranked[0].name : null,
     why: main ? main.need.text : null,
+    // Vrai quand l'effet d'une option n'a pas été reconnu : pas d'avis, plutôt qu'un choix libre.
+    unread: !allRead,
   };
 }
 

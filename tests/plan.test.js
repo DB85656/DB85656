@@ -189,3 +189,18 @@ test('scoreBan: the caller can say which brawler we would take first', () => {
   assert.equal(reason(out.find((e) => e.brawler.id === mine.id), 'first').pts, -1.5);
   assert.equal(reason(out.find((e) => e.brawler.id === star.id), 'first'), undefined);
 });
+
+test('forecast: when two picks of ours follow, the prepared answer is the pair the page will announce', () => {
+  const { sniper, diver, plain, pool } = trio();
+  const c = ctx();
+  const likely = scorePick({ ctx: c, allies: [], enemies: [], pool, enemyPicksLeft: 0 }).filter((e) => e.brawler.id === sniper.id);
+  const rank = answerTo(c, pool);
+  const duo = { pair: [rank(sniper)[1], rank(sniper)[0]], score: 0 };
+  const [line] = forecast({ likely, rank, pair: () => duo });
+  assert.equal(line.answer.brawler.id, duo.pair[0].brawler.id);
+  assert.equal(line.partner.brawler.id, duo.pair[1].brawler.id);
+  const [single] = forecast({ likely, rank, pair: () => null });
+  assert.equal(single.answer.brawler.id, diver.id);
+  assert.equal(single.partner, null);
+  assert.ok(plain);
+});

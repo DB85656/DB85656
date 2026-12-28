@@ -288,13 +288,19 @@ export function teamGaps(allies, enemies, ctx) {
 
 /** À quel point le brawler peut être contré par ce qui reste disponible. */
 export function exposure(b, pool, ctx) {
-  const worst = pool
-    .filter((o) => o.id !== b.id)
-    .map((o) => ({ o, s: matchup(b, o, ctx).score }))
-    .sort((x, y) => x.s - y.s)
-    .slice(0, 3);
+  // Les trois pires duels, dans l'ordre du pool à égalité, sans trier tout le pool.
+  const worst = [];
+  for (const o of pool) {
+    if (o.id === b.id) continue;
+    const s = matchup(b, o, ctx).score;
+    if (worst.length === 3 && s >= worst[2].s) continue;
+    let i = worst.length;
+    while (i > 0 && worst[i - 1].s > s) i -= 1;
+    worst.splice(i, 0, { o, s });
+    if (worst.length > 3) worst.pop();
+  }
   if (worst.length === 0) return { score: 0, counters: [] };
-  const mean = worst.reduce((s, w) => s + w.s, 0) / worst.length;
+  const mean = worst.reduce((sum, w) => sum + w.s, 0) / worst.length;
   return { score: Math.max(0, -mean), counters: worst.filter((w) => w.s < 0).map((w) => w.o) };
 }
 
@@ -326,8 +332,7 @@ export function scorePick({ ctx, allies, enemies, pool, enemyPicksLeft }) {
       if (g.fills(b)) reasons.push({ pts: g.pts * gapScale, rule: 'gap', text: `Comble un manque : ${g.text}` });
     }
     if (enemyPicksLeft > 0) {
-      const rest = pool.filter((o) => o.id !== b.id);
-      const e = exposure(b, rest, ctx);
+      const e = exposure(b, pool, ctx);
       if (e.score > 0) {
         reasons.push({ pts: -0.5 * e.score, rule: 'exposure', text: `Risque de contre : ${names(e.counters)} encore disponibles` });
       }

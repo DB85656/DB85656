@@ -27,12 +27,13 @@ Autour de la draft :
 - **Mes brawlers** (écran de départ) : coche ceux que tu joues, tes conseils de
   pick se limitent à eux. Le bouton « Tous » les élargit pour un coéquipier.
 - **Pendant leur tour** : sous chacun de leurs trois picks probables, ta réponse
-  est déjà prête.
+  est déjà prête (un duo si deux de nos picks suivent).
 - **Deux picks d'affilée** : le meilleur duo est proposé, pas deux picks isolés.
 - **Fiche** d'un brawler : ses vrais chiffres, ses gadgets et pouvoirs stars,
   et celui à prendre face à leur équipe.
 - **Journal** : note victoire ou défaite en fin de draft et signale un conseil
   qui te paraît faux. Le journal se copie en texte pour faire ajuster les règles.
+  Un second appui sur le résultat le retire.
 
 ## Corriger ou compléter les données
 

@@ -106,3 +106,30 @@ test('a journal line with an impossible date is dropped instead of breaking the 
   const raw = JSON.stringify([{ ...e(5), at: 9e15 }, e(6)]);
   assert.deepEqual(loadHistory(raw, KNOWN).map((x) => x.at), [6]);
 });
+
+const stage = (phase, us = ['a', 'b', 'c']) => ({ phase, mode: 'gemGrab', mapId: 'm', firstPick: 'us', bans: [], us, them: ['x', 'y', 'z'] });
+
+test('journal: a finished draft gets its line, with the result and the announced balance', async () => {
+  const { update } = await import('../src/history.js');
+  const [line] = update([], stage('done'), { at: 1, result: 'win', wrong: [] }, 2.5);
+  assert.deepEqual([line.at, line.result, line.edge, line.us.length], [1, 'win', 2.5, 3]);
+});
+
+test('journal: undoing a pick of a draft with no result takes its line out', async () => {
+  const { update } = await import('../src/history.js');
+  const list = update([], stage('done'), { at: 1, result: null, wrong: [] }, 2.5);
+  assert.deepEqual(update(list, stage('picks', ['a', 'b']), { at: 1, result: null, wrong: [] }, null), []);
+});
+
+test('journal: once a result is noted the match was played, an undo leaves its line as it was', async () => {
+  const { update } = await import('../src/history.js');
+  const list = update([], stage('done'), { at: 1, result: 'win', wrong: [] }, 2.5);
+  assert.deepEqual(update(list, stage('picks', ['a', 'b']), { at: 1, result: 'win', wrong: [] }, null), list);
+});
+
+test('journal: an unfinished draft is kept only while an advice is flagged, without a result', async () => {
+  const { update } = await import('../src/history.js');
+  const flagged = update([], stage('picks', ['a']), { at: 1, result: null, wrong: [{ id: 'a', kind: 'pick' }] }, null);
+  assert.deepEqual([flagged.length, flagged[0].result, flagged[0].edge], [1, null, null]);
+  assert.deepEqual(update(flagged, stage('picks', ['a']), { at: 1, result: null, wrong: [] }, null), []);
+});

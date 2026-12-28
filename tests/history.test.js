@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entry, record, loadHistory, summary, report, MAX_ENTRIES } from '../src/history.js';
+import { entry, record, loadHistory, summary, report, notes, MAX_ENTRIES } from '../src/history.js';
 import { createDraft, enter, startPicks } from '../src/draft.js';
 
 const draft = (ids = ['a', 'b', 'c', 'd', 'e', 'f']) => {
@@ -18,7 +18,7 @@ test('an entry keeps what is needed to judge the advice later', () => {
   assert.deepEqual(got, {
     at: 1000, mode: 'gemGrab', mapId: 'gemGrab-mixed', firstPick: 'us',
     bans: ['x'], us: ['a', 'd', 'e'], them: ['b', 'c', 'f'],
-    result: 'win', edge: 2.5, wrong: [{ id: 'a', kind: 'pick' }],
+    result: 'win', edge: 2.5, wrong: [{ id: 'a', kind: 'pick' }], ranks: [],
   });
 });
 
@@ -55,7 +55,7 @@ test('the summary compares what the tool announced with what happened', () => {
   ];
   assert.deepEqual(summary(list), {
     drafts: 6, wins: 3, losses: 2 + 0 + 0,
-    ahead: { wins: 1, losses: 1 }, behind: { wins: 1, losses: 0 }, flagged: 0,
+    ahead: { wins: 1, losses: 1 }, behind: { wins: 1, losses: 0 }, flagged: 0, followed: { top: 0, of: 0 },
   });
   assert.equal(summary([e(1, { wrong: [{ id: 'a', kind: 'ban' }, { id: 'b', kind: 'pick' }] })]).flagged, 2);
 });
@@ -74,11 +74,11 @@ test('the report is plain text someone else can read, with names instead of ids'
 
 test('the notes of the draft in progress load back clean, or fresh when unreadable', async () => {
   const { notes } = await import('../src/history.js');
-  const good = { at: 5, result: 'win', wrong: [{ id: 'a', kind: 'ban' }] };
+  const good = { at: 5, result: 'win', wrong: [{ id: 'a', kind: 'ban' }], ranks: [{ id: 'a', rank: 3 }] };
   assert.deepEqual(notes(good, 99), good);
-  assert.deepEqual(notes({ at: 5, result: 'draw', wrong: [{ id: 1, kind: 'ban' }, { id: 'b', kind: 'pick' }, null] }, 99), { at: 5, result: null, wrong: [{ id: 'b', kind: 'pick' }] });
-  assert.deepEqual(notes(null, 99), { at: 99, result: null, wrong: [] });
-  assert.deepEqual(notes({ at: 'soon' }, 99), { at: 99, result: null, wrong: [] });
+  assert.deepEqual(notes({ at: 5, result: 'draw', wrong: [{ id: 1, kind: 'ban' }, { id: 'b', kind: 'pick' }, null] }, 99), { at: 5, result: null, wrong: [{ id: 'b', kind: 'pick' }], ranks: [] });
+  assert.deepEqual(notes(null, 99), { at: 99, result: null, wrong: [], ranks: [] });
+  assert.deepEqual(notes({ at: 'soon' }, 99), { at: 99, result: null, wrong: [], ranks: [] });
 });
 
 test('flagging an advice twice takes the flag back', async () => {
@@ -132,4 +132,59 @@ test('journal: an unfinished draft is kept only while an advice is flagged, with
   const flagged = update([], stage('picks', ['a']), { at: 1, result: null, wrong: [{ id: 'a', kind: 'pick' }] }, null);
   assert.deepEqual([flagged.length, flagged[0].result, flagged[0].edge], [1, null, null]);
   assert.deepEqual(update(flagged, stage('picks', ['a']), { at: 1, result: null, wrong: [] }, null), []);
+});
+
+// ——— Le rang de nos picks ———————————————————————————————————————————————
+
+test('an entry keeps the rank the tool gave each of our picks, and drops ranks of picks taken back', () => {
+  const ranks = [{ id: 'a', rank: 1 }, { id: 'd', rank: 12 }, { id: 'zz', rank: 3 }];
+  assert.deepEqual(entry(draft(), { at: 1, ranks }).ranks, [{ id: 'a', rank: 1 }, { id: 'd', rank: 12 }]);
+});
+
+test('notes keep well-formed ranks only', () => {
+  const got = notes({ at: 5, result: null, wrong: [], ranks: [{ id: 'a', rank: 2 }, { id: 'b', rank: 0 }, { id: 'c', rank: 1.5 }, { id: 7, rank: 1 }, null] }, 99);
+  assert.deepEqual(got.ranks, [{ id: 'a', rank: 2 }]);
+});
+
+test('a saved journal loads with or without ranks, but not with malformed ones', () => {
+  const old = e(1); delete old.ranks;
+  const bad = { ...e(3), ranks: [{ id: 'a', rank: 'first' }] };
+  const kept = loadHistory(JSON.stringify([old, e(2, { ranks: [{ id: 'a', rank: 4 }] }), bad]), KNOWN);
+  assert.deepEqual(kept.map((x) => x.at), [1, 2]);
+});
+
+test('the summary counts how many of our ranked picks were in the top five of the tool', () => {
+  const list = [e(1, { ranks: [{ id: 'a', rank: 1 }, { id: 'd', rank: 5 }, { id: 'e', rank: 6 }] }), e(2)];
+  assert.deepEqual(summary(list).followed, { top: 2, of: 3 });
+});
+
+test('the report shows the rank next to each of our picks, and how often the advice was followed', () => {
+  const names = { name: (id) => id.toUpperCase(), map: (id) => id, mode: (id) => id };
+  const text = report([e(1, { ranks: [{ id: 'a', rank: 1 }, { id: 'e', rank: 23 }] })], names);
+  assert.match(text, /Nous : A \(1er\), D, E \(23e\) — Eux/);
+  assert.match(text, /Picks pris dans le top 5 de l'outil : 1 sur 2/);
+  assert.doesNotMatch(report([e(1)], names), /top 5/);
+});
+
+// ——— Les bans habituels —————————————————————————————————————————————————
+
+const withBans = (at, bans) => ({ ...e(at), bans });
+
+test('habits: a brawler banned in at least half of the recent drafts is a usual ban', async () => {
+  const { habits } = await import('../src/history.js');
+  const list = [withBans(4, ['x', 'y']), withBans(3, ['x']), withBans(2, ['x', 'y']), withBans(1, ['x', 'z'])];
+  assert.deepEqual([...habits(list)], [['x', { count: 4, of: 4 }], ['y', { count: 2, of: 4 }]]);
+});
+
+test('habits: nothing is learned from fewer than three drafts, nor from drafts without bans', async () => {
+  const { habits } = await import('../src/history.js');
+  assert.equal(habits([withBans(2, ['x']), withBans(1, ['x'])]).size, 0);
+  assert.equal(habits([withBans(3, ['x']), withBans(2, ['x']), withBans(1, [])]).size, 0);
+});
+
+test('habits: only the twenty most recent drafts count', async () => {
+  const { habits } = await import('../src/history.js');
+  const recent = Array.from({ length: 20 }, (_, i) => withBans(100 - i, ['new']));
+  const list = [...recent, ...Array.from({ length: 30 }, (_, i) => withBans(50 - i, ['old']))];
+  assert.deepEqual([...habits(list).keys()], ['new']);
 });

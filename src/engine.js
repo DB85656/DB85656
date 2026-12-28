@@ -158,6 +158,49 @@ export function matchup(a, b, ctx) {
   });
 }
 
+// ——— Duels d'équipe ———————————————————————————————————————————————————
+
+// Ce que vaut la même chose faite une fois de plus : la moitié.
+const REPEAT = 0.5;
+
+/**
+ * Les duels de l'équipe `us` contre `them`, raison par raison, pour chacun des
+ * nôtres. Une même règle ne compte plein qu'une fois par auteur et par cible :
+ * un plongeur ne saute que sur une cible à la fois, et trois réponses au même
+ * adversaire font double emploi. Chaque répétition vaut la moitié de la
+ * précédente ; à points égaux, le premier de la liste passe devant.
+ */
+export function clash(us, them, ctx) {
+  const cells = [];
+  us.forEach((a, i) => them.forEach((e, j) => {
+    for (const reason of matchup(a, e, ctx).reasons) {
+      const ours = reason.pts > 0;
+      const side = `${ours ? '+' : '-'}${reason.rule}:`;
+      cells.push({
+        i, reason, size: Math.abs(reason.pts), repeats: 0,
+        byActor: side + (ours ? i : j), victimAt: ours ? j : i,
+        byVictim: side + (ours ? j : i), actorAt: ours ? i : j,
+      });
+    }
+  }));
+  const rank = (key, at) => {
+    const groups = new Map();
+    for (const c of cells) {
+      const g = groups.get(c[key]);
+      if (g) g.push(c); else groups.set(c[key], [c]);
+    }
+    for (const g of groups.values()) {
+      if (g.length === 1) continue;
+      g.sort((x, y) => y.size - x.size || x[at] - y[at]).forEach((c, n) => { c.repeats += n; });
+    }
+  };
+  rank('byActor', 'victimAt');
+  rank('byVictim', 'actorAt');
+  const out = us.map(() => []);
+  for (const c of cells) out[c.i].push(c.repeats ? { ...c.reason, pts: c.reason.pts * REPEAT ** c.repeats } : c.reason);
+  return out;
+}
+
 // ——— Carte et mode ————————————————————————————————————————————————————
 
 const MAP_RULES = [
@@ -304,6 +347,32 @@ export function exposure(b, pool, ctx) {
   return { score: Math.max(0, -mean), counters: worst.filter((w) => w.s < 0).map((w) => w.o) };
 }
 
+// ——— Bans habituels ————————————————————————————————————————————————————
+
+// Le moteur ne lit que des capacités : il ne sait pas qu'un brawler est trop fort
+// en ce moment. Les bans des dernières drafts du joueur le lui disent
+// (`ctx.usual` : id → { count, of }).
+const HABIT_BAN = 3;
+const HABIT_PICK = 2;
+
+/**
+ * La raison « ban habituel » du brawler, pesée par la part des drafts où il est
+ * banni. Pour un ban, `behind` est son retard sur le meilleur ban selon la carte :
+ * l'habitude le comble d'abord, car un brawler banni partout passe avant.
+ */
+function habit(b, ctx, behind = null) {
+  const seen = ctx.usual?.get(b.id);
+  if (!seen) return [];
+  const { count, of } = seen;
+  const all = count === of;
+  if (behind === null) {
+    const text = all ? `Libre, alors que tes ${of} dernières drafts le bannissaient toutes` : `Libre, alors que ${count} de tes ${of} dernières drafts le bannissaient`;
+    return [{ pts: HABIT_PICK * count / of, rule: 'habit', text }];
+  }
+  const text = all ? `Banni dans chacune de tes ${of} dernières drafts` : `Banni dans ${count} de tes ${of} dernières drafts`;
+  return [{ pts: (HABIT_BAN + behind) * count / of, rule: 'habit', text }];
+}
+
 // En dessous, une raison s'afficherait « 0,0 » : elle ne dit rien.
 const SHOWN = 0.05;
 
@@ -326,8 +395,9 @@ export function scorePick({ ctx, allies, enemies, pool, enemyPicksLeft }) {
   const gaps = teamGaps(allies, enemies, ctx);
   const gapScale = allies.length / 2;
   return pool.map((b) => {
-    const reasons = [...fit(b, ctx).reasons, ...synergy(b, allies, ctx)];
-    for (const e of enemies) reasons.push(...matchup(b, e, ctx).reasons);
+    const reasons = [...fit(b, ctx).reasons, ...synergy(b, allies, ctx), ...habit(b, ctx)];
+    // Les duels du candidat une fois dans l'équipe : dernier arrivé, il passe après les alliés.
+    if (enemies.length) reasons.push(...clash([...allies, b], enemies, ctx)[allies.length]);
     for (const g of gaps) {
       if (g.fills(b)) reasons.push({ pts: g.pts * gapScale, rule: 'gap', text: `Comble un manque : ${g.text}` });
     }
@@ -351,7 +421,7 @@ export function scoreBan({ ctx, pool, firstPick, prize: given }) {
   const prize = !firstPick ? null
     : given !== undefined ? given
       : scorePick({ ctx, allies: [], enemies: [], pool, enemyPicksLeft: 3 })[0]?.brawler.id;
-  return pool.map((b) => {
+  const lines = pool.map((b) => {
     const others = pool.filter((o) => o.id !== b.id);
     const reasons = [...fit(b, ctx).reasons];
     if (others.length) {
@@ -368,14 +438,23 @@ export function scoreBan({ ctx, pool, firstPick, prize: given }) {
         ? { pts: -1.5, rule: 'first', text: 'On choisit en premier : à prendre plutôt qu’à bannir' }
         : { pts: 1, rule: 'first', text: 'Ils choisissent en premier : ils le prendraient' });
     }
-    return tally(b, reasons);
-  }).sort(byScore);
+    return reasons;
+  });
+  const best = Math.max(0, ...lines.map(sum));
+  return pool.map((b, i) => tally(b, [...lines[i], ...habit(b, ctx, best - sum(lines[i]))])).sort(byScore);
 }
 
-/** Bilan d'une draft terminée : les duels de chacun de nos brawlers face à leur équipe. */
+/**
+ * Bilan d'une draft terminée : les duels de chacun de nos brawlers face à leur
+ * équipe. Les deux équipes sont lues dans le même ordre quel que soit le camp :
+ * le bilan vu d'en face est exactement l'opposé.
+ */
 export function verdict({ ctx, us, them }) {
+  const sorted = (team) => [...team].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
+  const ours = sorted(us);
+  const lines = clash(ours, sorted(them), ctx);
   const duels = us.map((b) => {
-    const reasons = them.flatMap((e) => matchup(b, e, ctx).reasons).sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
+    const reasons = [...lines[ours.indexOf(b)]].sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
     return { brawler: b, score: sum(reasons), reasons };
   });
   return { total: duels.reduce((s, d) => s + d.score, 0), duels };

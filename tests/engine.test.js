@@ -390,3 +390,111 @@ test('fit: shots that bounce are not blocked by walls, even at very long range',
   assert.ok(!texts.some((t) => /bouchées/.test(t)));
   assert.ok(fit(mk({ range: 5 }), ctx('none', { walls: 2 })).reasons.some((r) => /bouchées/.test(r.text)));
 });
+
+// ——— La même chose faite plusieurs fois ————————————————————————————————
+
+test('verdict: one diver cannot jump three targets at once: full, then half, then a quarter', async () => {
+  const { verdict } = await import('../src/engine.js');
+  const diver = mk({ dmg: 4, tags: 'dash burst' });
+  const us = [mk({ hp: 2 }), mk({ hp: 2 }), mk({ hp: 2 })];
+  const v = verdict({ ctx: ctx(), us, them: [diver] });
+  assert.deepEqual(v.duels.map((d) => d.score).sort((x, y) => x - y), [-2, -1, -0.5]);
+  assert.equal(v.total, -3.5);
+});
+
+test('verdict: three answers to the same enemy are redundant: full, then half, then a quarter', async () => {
+  const { verdict } = await import('../src/engine.js');
+  const melee = mk({ range: 1 });
+  const us = [mk({ range: 2, tags: 'slow' }), mk({ range: 2, tags: 'slow' }), mk({ range: 2, tags: 'slow' })];
+  const v = verdict({ ctx: ctx(), us, them: [melee] });
+  assert.deepEqual(v.duels.map((d) => d.score).sort((x, y) => y - x), [1.5, 0.75, 0.375]);
+});
+
+test('verdict: different rules against the same enemy do not shrink each other', async () => {
+  const { verdict } = await import('../src/engine.js');
+  const melee = mk({ range: 1 });
+  const v = verdict({ ctx: ctx(), us: [mk({ range: 2, tags: 'slow' }), mk({ range: 3 })], them: [melee] });
+  assert.deepEqual(v.duels.map((d) => d.score), [1.5, 1.5]); // peel, puis outrange
+});
+
+test('verdict: seen from the other side, the balance is exactly the opposite', async () => {
+  const { verdict } = await import('../src/engine.js');
+  const c = { mode: 'knockout', map: MAP_BY_ID.get('knockout-mixed') };
+  for (let i = 0; i + 6 <= BRAWLERS.length; i += 3) {
+    const us = BRAWLERS.slice(i, i + 3), them = BRAWLERS.slice(i + 3, i + 6);
+    const ours = verdict({ ctx: c, us, them }).total, theirs = verdict({ ctx: c, us: them, them: us }).total;
+    assert.ok(Math.abs(ours + theirs) < 1e-9, `${us.map((b) => b.name)} / ${them.map((b) => b.name)} : ${ours} et ${theirs}`);
+  }
+});
+
+test('scorePick: a second answer to the same enemy is worth half of the first', () => {
+  const melee = mk({ range: 1 });
+  const ally = mk({ range: 2, tags: 'slow' }), candidate = mk({ range: 2, tags: 'slow' });
+  const alone = scorePick({ ctx: ctx(), allies: [], enemies: [melee], pool: [candidate], enemyPicksLeft: 0 })[0];
+  const second = scorePick({ ctx: ctx(), allies: [ally], enemies: [melee], pool: [candidate], enemyPicksLeft: 0 })[0];
+  assert.equal(pts(alone.reasons, 'peel'), 1.5);
+  assert.equal(pts(second.reasons, 'peel'), 0.75);
+});
+
+test('scorePick: a diver is not paid in full for every fragile enemy', () => {
+  const enemies = [mk({ hp: 2 }), mk({ hp: 2 }), mk({ hp: 2 })];
+  const diver = mk({ dmg: 4, tags: 'dash burst' });
+  const [line] = scorePick({ ctx: ctx(), allies: [], enemies, pool: [diver], enemyPicksLeft: 0 });
+  assert.equal(pts(line.reasons, 'dive'), 3.5);
+});
+
+test('scorePick: joining a teammate already under the same threat costs half', () => {
+  const diver = mk({ dmg: 4, tags: 'dash burst' });
+  const ally = mk({ hp: 2 }), candidate = mk({ hp: 2 });
+  const [line] = scorePick({ ctx: ctx(), allies: [ally], enemies: [diver], pool: [candidate], enemyPicksLeft: 0 });
+  assert.equal(pts(line.reasons, 'dive'), -1);
+});
+
+test('scorePick: two candidates with the same facts get the same score, whatever their names', () => {
+  const melee = mk({ range: 1 });
+  const ally = mk({ range: 2, tags: 'slow', id: 'm', name: 'M' });
+  const first = mk({ range: 2, tags: 'slow', id: 'a', name: 'A' }), last = mk({ range: 2, tags: 'slow', id: 'z', name: 'Z' });
+  const ranked = scorePick({ ctx: ctx(), allies: [ally], enemies: [melee], pool: [first, last], enemyPicksLeft: 0 });
+  assert.equal(ranked[0].score, ranked[1].score);
+});
+
+// ——— Les bans habituels —————————————————————————————————————————————————
+
+test('scoreBan: a brawler banned in most of the recent drafts goes to the top, with the reason', () => {
+  const plain = mk(), usualBan = mk();
+  const usual = new Map([[usualBan.id, { count: 4, of: 4 }]]);
+  const ranked = scoreBan({ ctx: { ...ctx(), usual }, pool: [plain, usualBan] });
+  assert.equal(ranked[0].brawler, usualBan);
+  const why = ranked[0].reasons.find((r) => r.rule === 'habit');
+  assert.equal(why.pts, 3);
+  assert.equal(why.text, 'Banni dans chacune de tes 4 dernières drafts');
+  assert.ok(!ranked[1].reasons.some((r) => r.rule === 'habit'));
+});
+
+test('scoreBan: a brawler banned in every recent draft leads even where the map does not suit it', () => {
+  const sniper = mk({ range: 5, tags: 'escape' }), usualBan = mk({ range: 1 });
+  const usual = new Map([[usualBan.id, { count: 5, of: 5 }]]);
+  const c = { ...ctx('bounty', { open: 2, walls: 0 }), usual };
+  const without = scoreBan({ ctx: { ...c, usual: undefined }, pool: [sniper, usualBan, mk(), mk()] });
+  assert.ok(without[0].score - without.find((e) => e.brawler === usualBan).score > 3, 'la carte seule le classe loin derrière');
+  assert.equal(scoreBan({ ctx: c, pool: [sniper, usualBan, mk(), mk()] })[0].brawler, usualBan);
+});
+
+test('scoreBan: the habit weighs as much as its share of the drafts', () => {
+  const b = mk();
+  const usual = new Map([[b.id, { count: 3, of: 6 }]]);
+  const [line] = scoreBan({ ctx: { ...ctx(), usual }, pool: [b] });
+  const why = line.reasons.find((r) => r.rule === 'habit');
+  assert.equal(why.pts, 1.5);
+  assert.equal(why.text, 'Banni dans 3 de tes 6 dernières drafts');
+});
+
+test('scorePick: a usual ban left free is worth taking, for either side', () => {
+  const free = mk(), twin = mk();
+  const usual = new Map([[free.id, { count: 4, of: 4 }]]);
+  const ranked = scorePick({ ctx: { ...ctx(), usual }, allies: [], enemies: [], pool: [twin, free], enemyPicksLeft: 0 });
+  assert.equal(ranked[0].brawler, free);
+  const why = ranked[0].reasons.find((r) => r.rule === 'habit');
+  assert.equal(why.pts, 2);
+  assert.equal(why.text, 'Libre, alors que tes 4 dernières drafts le bannissaient toutes');
+});

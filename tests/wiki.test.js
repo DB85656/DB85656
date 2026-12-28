@@ -1,0 +1,154 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { infobox, leading, usefulRange, kit, effects, stats } from '../tools/wiki.js';
+
+const PAGE = `{{Notice}}
+{{Brawler Infobox|Title = Hi|Class = Tank|MovementSpeed = 770 (Fast)<br>900 (with Boots)|Health = 5000
+|AttackRange = 5.33 (Normal)<br>4.67 (with Thing)|Reload = 1.6 seconds (Normal)|AttackBullets = 5<br>7 (with Thing)
+|AttackLabel = Damage per shell|Attack = 440|Link = [[Page|shown]]|Nested = {{Icon|a|b}}|Gadget1Name = Boots}}
+Intro text.
+
+==Attack: Bang==
+{{Quote|Fires shells.}}
+
+==Gadgets==
+===Boots===
+{{Quote|Dashes forward and reloads all ammo! Cooldown: 16 seconds.}}
+{{Gadget|1}}
+The dash is cancelled if stunned or knocked back.
+
+{{Quote|Take no damage while dashing.}}{{Buffie|Gadget}}
+With the Buffie, immune while dashing.
+
+===Bandage===
+{{Quote|Instantly heals for 1500 health.}}{{Gadget|2}}
+Text.
+
+==Star Powers==
+===Thick Skin===
+{{Quote|Gains a shield that reduces all damage by 30% when below 40% health.}}
+{{StarPower|1}}
+
+===Rage===
+{{Quote|Reload speed doubles when below 60% health.}}{{StarPower|2}}
+
+==Hypercharge: Boom==
+{{Quote|Bigger.}}
+`;
+
+test('infobox reads fields whatever the template is called, keeping nested templates whole', () => {
+  const f = infobox(PAGE);
+  assert.equal(f.Health, '5000');
+  assert.equal(f.Class, 'Tank');
+  assert.equal(f.Nested, '{{Icon|a|b}}');
+  assert.equal(f.Link, '[[Page|shown]]');
+  assert.equal(infobox('{{Kaze Infobox|Health1 = 4100|Health2 = 4100}}').Health1, '4100');
+  assert.equal(infobox('{{Brawler_Infobox|Health = 3000}}').Health, '3000');
+  assert.equal(infobox('no template here'), null);
+});
+
+test('leading takes the first number of a field', () => {
+  assert.equal(leading('7.67 (Long)<br>10 (with Clay Pigeons)'), 7.67);
+  assert.equal(leading('1.6 seconds (Normal)'), 1.6);
+  assert.equal(leading('3500\n<!-- Attack -->'), 3500);
+  assert.equal(leading(''), null);
+  assert.equal(leading(undefined), null);
+});
+
+test('usefulRange is the first value, or the largest unconditional one when the first is a minimum', () => {
+  assert.equal(usefulRange('5.33 (Normal)<br>4.67 (with Thing)'), 5.33);
+  assert.equal(usefulRange('1.67 (min. range)<br> 3.33 (max. range)'), 3.33);
+  assert.equal(usefulRange('4 (min range; Normal)<br>8.33 (max range; Long)<br>12 (with Gadget)'), 8.33);
+  assert.equal(usefulRange('2.67 (kick; Short)<br>9.33 (shoe; Very Long)'), 2.67);
+  assert.equal(usefulRange(''), null);
+});
+
+test('kit lists both gadgets and both star powers with their in-game description only', () => {
+  const k = kit(PAGE);
+  assert.deepEqual(k.gadgets.map((g) => g.name), ['Boots', 'Bandage']);
+  assert.deepEqual(k.starPowers.map((g) => g.name), ['Thick Skin', 'Rage']);
+  assert.equal(k.gadgets[0].text, 'Dashes forward and reloads all ammo! Cooldown: 16 seconds.');
+  assert.equal(k.starPowers[1].text, 'Reload speed doubles when below 60% health.');
+});
+
+test('effects names what an ability brings', () => {
+  assert.deepEqual(effects('Dashes forward and reloads all ammo!'), ['mobility', 'reload']);
+  assert.deepEqual(effects('Instantly heals for 1500 health.'), ['heal']);
+  assert.deepEqual(effects('Gains a shield that reduces all damage by 30%.'), ['shield']);
+  assert.deepEqual(effects('The next attack slows enemies for 2 seconds.'), ['control']);
+  assert.deepEqual(effects('Stuns enemies around the bear.'), ['control']);
+  assert.deepEqual(effects('Reveals enemies hiding in bushes for 4 seconds.'), ['vision']);
+  assert.deepEqual(effects('The Super now destroys walls.'), ['wallbreak']);
+  assert.deepEqual(effects('The next attack deals 40% more damage.'), ['damage']);
+  assert.deepEqual(effects('Increases attack range by 2 tiles.'), ['range']);
+  assert.deepEqual(effects('Movement speed is increased by 25%.'), ['mobility']);
+  assert.deepEqual(effects('Becomes invisible for 3 seconds.'), ['stealth']);
+  assert.deepEqual(effects('Spawns a second turret.'), ['summon']);
+  assert.deepEqual(effects('Something unusual happens.'), []);
+});
+
+test('stats puts a whole page into the record the app stores', () => {
+  assert.deepEqual(stats(PAGE), {
+    hp: 5000, range: 5.33, speed: 770, reload: 1.6, hit: 440, hits: 5,
+    gadgets: [{ name: 'Boots', fx: ['mobility', 'reload'] }, { name: 'Bandage', fx: ['heal'] }],
+    starPowers: [{ name: 'Thick Skin', fx: ['shield'] }, { name: 'Rage', fx: ['reload'] }],
+  });
+});
+
+test('stats reads the first form of a brawler that has two', () => {
+  const s = stats('{{Kaze Infobox|Health1 = 4100|Health2 = 4100|AttackRange1 = 2.67 (Short)|AttackRange2 = 6.67|Attack1 = 750|Reload1 = 1 second}}');
+  assert.equal(s.hp, 4100);
+  assert.equal(s.range, 2.67);
+  assert.equal(s.hit, 750);
+  assert.equal(s.hits, 1);
+  assert.deepEqual(s.gadgets, []);
+});
+
+test('stats returns null for a page without an infobox', () => {
+  assert.equal(stats('just text'), null);
+});
+
+test('effects recognises the wordings the game actually uses', () => {
+  const fx = (text) => effects(text);
+  assert.deepEqual(fx('Regains 540 health from each attack.'), ['heal']);
+  assert.deepEqual(fx('Instantly recovers 20% of his missing health.'), ['heal']);
+  assert.deepEqual(fx('They recover 20% of their max hit points.'), ['heal']);
+  assert.deepEqual(fx('Adds +200 damage per second to the attack.'), ['damage']);
+  assert.deepEqual(fx('Fires a wave of needles that deal 1000 damage.'), ['damage']);
+  assert.deepEqual(fx('The first bell does 150% damage.'), ['damage']);
+  assert.deepEqual(fx('Enemies caught will burn for 4 seconds.'), ['damage']);
+  assert.deepEqual(fx('Now rains down 44% more rockets.'), ['damage']);
+  assert.deepEqual(fx('All damage he receives is reduced by 35%.'), ['shield']);
+  assert.deepEqual(fx('The next damage taken is reduced by 50%.'), ['shield']);
+  assert.deepEqual(fx('Gains +1360 health.'), ['shield']);
+  assert.deepEqual(fx('Becomes untargetable for 2 seconds.'), ['shield']);
+  assert.deepEqual(fx('Roots the first Brawler hit for 1.25 sec.'), ['control']);
+  assert.deepEqual(fx('Lulls opponents to sleep for 1 second.'), ['control']);
+  assert.deepEqual(fx('Prevents the enemy from attacking for 1 seconds.'), ['control']);
+  assert.deepEqual(fx('Throws enemies in the air for a short time.'), ['control']);
+  assert.deepEqual(fx('Spots enemies hidden in bushes from further away.'), ['vision']);
+  assert.deepEqual(fx('Gives all allies sight into bushes.'), ['vision']);
+  assert.deepEqual(fx('Creates a stealthy area for the team.'), ['stealth']);
+  assert.deepEqual(fx('Fires a large rocket that destroys terrain.'), ['wallbreak']);
+  assert.deepEqual(fx('The next Super can go through walls.'), ['walls']);
+  assert.deepEqual(fx('The main attack now bounces off walls.'), ['walls']);
+  assert.deepEqual(fx('Throws down 3 sandbags as cover.'), ['cover']);
+  assert.deepEqual(fx('Creates a wall of wind that blocks projectiles.'), ['cover']);
+  assert.deepEqual(fx('Increases Super charge rate by 30%.'), ['super']);
+  assert.deepEqual(fx('Instantly charges the Super.'), ['super']);
+  assert.deepEqual(fx('Runs 25% faster when health is low.'), ['mobility']);
+  assert.deepEqual(fx('Gains +20% speed for 1 sec.'), ['mobility']);
+  assert.deepEqual(fx('Releases 3 spiders that attack the nearest enemies.'), ['summon']);
+});
+
+test('effects does not mistake taking less damage for dealing more', () => {
+  assert.deepEqual(effects('Transfers 30% incoming damage to the pet instead.'), ['shield']);
+  assert.deepEqual(effects('Enemies lose up to 50% of their damage.'), ['shield']);
+});
+
+test('effects ignores an ammo cost and a projectile speed', () => {
+  assert.deepEqual(effects('Fires a charm. Uses ammo.'), []);
+  assert.deepEqual(effects('Requires full ammo to use and uses all ammo.'), []);
+  assert.deepEqual(effects('Throws with 10% more speed.'), []);
+  assert.deepEqual(effects('Loads a fourth rocket, increasing ammo capacity.'), ['reload']);
+});

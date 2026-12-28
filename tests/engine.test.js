@@ -1,0 +1,298 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  threat, matchup, fit, synergy, teamGaps, exposure, scorePick, scoreBan,
+} from '../src/engine.js';
+import { BRAWLERS } from '../src/data/brawlers.js';
+import { MAP_BY_ID } from '../src/data/maps.js';
+
+// Hand-built fact sheets: the rules must work on facts alone.
+let n = 0;
+const mk = (facts = {}) => {
+  n += 1;
+  const { tags = '', ...rest } = facts;
+  return { id: `t${n}`, name: `T${n}`, cls: 'Dégâts', hp: 3, range: 3, dmg: 3, tags: tags.split(' ').filter(Boolean), ...rest };
+};
+const ctx = (mode = 'knockout', map = {}) => ({ mode, map: { open: 1, walls: 1, bushes: 1, ...map } });
+const pts = (reasons, rule) => reasons.filter((r) => r.rule === rule).reduce((s, r) => s + r.pts, 0);
+const rules = (reasons) => reasons.map((r) => r.rule);
+
+test('outrange: two range steps ahead of a brawler with no mobility', () => {
+  const sniper = mk({ range: 5 }), brawler = mk({ range: 2 });
+  assert.equal(pts(threat(sniper, brawler, ctx()), 'outrange'), 1.5);
+  assert.equal(pts(threat(brawler, sniper, ctx()), 'outrange'), 0);
+  assert.equal(pts(threat(mk({ range: 4 }), mk({ range: 3 }), ctx()), 'outrange'), 0);
+});
+
+test('outrange is worth more on an open map and half against a mobile target', () => {
+  const sniper = mk({ range: 5 });
+  assert.equal(pts(threat(sniper, mk({ range: 2 }), ctx('knockout', { open: 2 })), 'outrange'), 2);
+  assert.equal(pts(threat(sniper, mk({ range: 2 }), ctx('knockout', { open: 0 })), 'outrange'), 1);
+  assert.equal(pts(threat(sniper, mk({ range: 2, tags: 'dash' }), ctx('knockout', { open: 2 })), 'outrange'), 1);
+});
+
+test('dive: a mobile burst brawler jumps a fragile ranged one', () => {
+  const diver = mk({ range: 1, dmg: 4, tags: 'dash' });
+  assert.equal(pts(threat(diver, mk({ hp: 2, range: 4 }), ctx()), 'dive'), 2);
+  assert.equal(pts(threat(diver, mk({ hp: 2, range: 4, tags: 'knockback' }), ctx()), 'dive'), 1);
+  assert.equal(pts(threat(diver, mk({ hp: 1, range: 5, tags: 'escape' }), ctx()), 'dive'), 1);
+  assert.equal(pts(threat(diver, mk({ hp: 4, range: 4 }), ctx()), 'dive'), 0);
+  assert.equal(pts(threat(mk({ range: 1, dmg: 4 }), mk({ hp: 2, range: 4 }), ctx()), 'dive'), 0);
+  assert.equal(pts(threat(mk({ dmg: 3, tags: 'invis burst' }), mk({ hp: 2, range: 4 }), ctx()), 'dive'), 2);
+});
+
+test('lob: a thrower behind walls is safe from brawlers that cannot reach it', () => {
+  const thrower = mk({ range: 4, tags: 'lob' });
+  assert.equal(pts(threat(thrower, mk(), ctx('knockout', { walls: 1 })), 'lob'), 1.5);
+  assert.equal(pts(threat(thrower, mk(), ctx('knockout', { walls: 2 })), 'lob'), 2);
+  assert.equal(pts(threat(thrower, mk(), ctx('knockout', { walls: 0 })), 'lob'), 0);
+  for (const answer of ['lob', 'dash', 'wallbreak', 'invis', 'bounce']) {
+    assert.equal(pts(threat(thrower, mk({ tags: answer }), ctx()), 'lob'), 0, answer);
+  }
+});
+
+test('tankbuster: percent damage or huge damage melts tanks only', () => {
+  const tank = mk({ hp: 5, range: 1 });
+  assert.equal(pts(threat(mk({ tags: 'tankbuster' }), tank, ctx()), 'tankbuster'), 2);
+  assert.equal(pts(threat(mk({ dmg: 5 }), tank, ctx()), 'tankbuster'), 1.5);
+  assert.equal(pts(threat(mk({ dmg: 4 }), tank, ctx()), 'tankbuster'), 0);
+  assert.equal(pts(threat(mk({ dmg: 5, tags: 'tankbuster' }), mk({ hp: 3 }), ctx()), 'tankbuster'), 0);
+});
+
+test('tanky: a tank walks over a brawler with neither damage, control nor mobility', () => {
+  const tank = mk({ hp: 5, range: 1, dmg: 4 });
+  assert.equal(pts(threat(tank, mk(), ctx()), 'tanky'), 1.5);
+  assert.equal(pts(threat(tank, mk({ dmg: 4 }), ctx()), 'tanky'), 0);
+  assert.equal(pts(threat(tank, mk({ hp: 4 }), ctx()), 'tanky'), 0);
+  for (const answer of ['stun', 'knockback', 'slow', 'tankbuster', 'dash', 'fast', 'escape', 'invis']) {
+    assert.equal(pts(threat(tank, mk({ tags: answer }), ctx()), 'tanky'), 0, answer);
+  }
+  assert.equal(pts(threat(tank, mk(), ctx('knockout', { open: 2 })), 'tanky'), 0);
+  assert.equal(pts(threat(tank, mk({ tags: 'lob' }), ctx()), 'tanky'), 0, 'thrower behind walls');
+  assert.equal(pts(threat(mk({ hp: 5, range: 1, tags: 'dash' }), mk({ tags: 'lob' }), ctx()), 'tanky'), 1.5);
+});
+
+test('peel: control stops short-range brawlers', () => {
+  for (const cc of ['stun', 'knockback', 'slow']) {
+    assert.equal(pts(threat(mk({ tags: cc }), mk({ range: 1 }), ctx()), 'peel'), 1.5, cc);
+  }
+  assert.equal(pts(threat(mk({ tags: 'stun slow' }), mk({ range: 2 }), ctx()), 'peel'), 1.5);
+  assert.equal(pts(threat(mk({ tags: 'stun' }), mk({ range: 3 }), ctx()), 'peel'), 0);
+});
+
+test('small rules: summons, heals, invisibility', () => {
+  assert.equal(pts(threat(mk({ tags: 'pierce' }), mk({ tags: 'summon' }), ctx()), 'summons'), 1);
+  assert.equal(pts(threat(mk({ tags: 'area' }), mk({ tags: 'summon' }), ctx()), 'summons'), 1);
+  assert.equal(pts(threat(mk(), mk({ tags: 'summon' }), ctx()), 'summons'), 0);
+  assert.equal(pts(threat(mk({ tags: 'antiheal' }), mk({ tags: 'heal' }), ctx()), 'antiheal'), 1);
+  assert.equal(pts(threat(mk({ tags: 'antiheal' }), mk({ tags: 'selfheal' }), ctx()), 'antiheal'), 1);
+  assert.equal(pts(threat(mk({ tags: 'antiheal' }), mk(), ctx()), 'antiheal'), 0);
+  assert.equal(pts(threat(mk({ tags: 'reveal' }), mk({ tags: 'invis' }), ctx()), 'reveal'), 1.5);
+});
+
+test('cover: a wall breaker exposes throwers and short-range brawlers', () => {
+  const breaker = mk({ tags: 'wallbreak' });
+  assert.equal(pts(threat(breaker, mk({ tags: 'lob' }), ctx('knockout', { walls: 0 })), 'cover'), 1);
+  assert.equal(pts(threat(breaker, mk({ range: 2 }), ctx('knockout', { walls: 1 })), 'cover'), 1);
+  assert.equal(pts(threat(breaker, mk({ range: 2 }), ctx('knockout', { walls: 0 })), 'cover'), 0);
+  assert.equal(pts(threat(breaker, mk({ range: 4 }), ctx()), 'cover'), 0);
+});
+
+test('brawl: a close-range gun beats a pure melee brawler of similar bulk', () => {
+  const shotgun = mk({ hp: 3, range: 2, dmg: 4 });
+  assert.equal(pts(threat(shotgun, mk({ hp: 3, range: 1, dmg: 4 }), ctx()), 'brawl'), 1);
+  assert.equal(pts(threat(shotgun, mk({ hp: 5, range: 1, dmg: 4 }), ctx()), 'brawl'), 0);
+  assert.equal(pts(threat(shotgun, mk({ hp: 3, range: 1, dmg: 5 }), ctx()), 'brawl'), 0);
+  assert.equal(pts(threat(shotgun, mk({ hp: 3, range: 3, dmg: 3 }), ctx()), 'brawl'), 0);
+});
+
+test('matchup nets both directions and names the opponent in every reason', () => {
+  const sniper = mk({ name: 'Tireuse', hp: 2, range: 5 });
+  const diver = mk({ name: 'Plongeur', range: 1, dmg: 4, tags: 'dash' });
+  const m = matchup(sniper, diver, ctx());
+  assert.equal(m.score, 0.75 - 2);
+  assert.deepEqual(rules(m.reasons).sort(), ['dive', 'outrange']);
+  for (const r of m.reasons) assert.ok(r.text.includes('Plongeur'), r.text);
+  assert.ok(m.reasons.find((r) => r.rule === 'dive').pts < 0);
+});
+
+test('matchup is antisymmetric over the whole roster', () => {
+  const c = { mode: 'gemGrab', map: MAP_BY_ID.get('gemGrab-mixed') };
+  for (const a of BRAWLERS) for (const b of BRAWLERS) {
+    assert.ok(Math.abs(matchup(a, b, c).score + matchup(b, a, c).score) < 1e-9, `${a.name} / ${b.name}`);
+  }
+});
+
+test('fit: an open map rewards range and punishes immobile short range', () => {
+  const c = ctx('knockout', { open: 2, walls: 0 });
+  assert.ok(fit(mk({ range: 5 }), c).score > fit(mk({ range: 3 }), c).score);
+  assert.ok(fit(mk({ range: 1 }), c).score < fit(mk({ range: 1, tags: 'dash' }), c).score);
+  assert.ok(fit(mk({ range: 1, tags: 'dash' }), c).score < fit(mk({ range: 3 }), c).score);
+});
+
+test('fit: walls reward throwers and bouncing shots, open ground punishes throwers', () => {
+  const walled = ctx('knockout', { open: 0, walls: 2 }), bare = ctx('knockout', { open: 2, walls: 0 });
+  assert.ok(fit(mk({ range: 4, tags: 'lob' }), walled).score > fit(mk({ range: 4 }), walled).score);
+  assert.ok(fit(mk({ range: 4, tags: 'bounce' }), walled).score > fit(mk({ range: 4 }), walled).score);
+  assert.ok(fit(mk({ range: 4, tags: 'lob' }), bare).score < fit(mk({ range: 4 }), bare).score);
+});
+
+test('fit: each mode rewards what it needs', () => {
+  const better = (mode, facts, than = {}) => assert.ok(
+    fit(mk(facts), ctx(mode)).score > fit(mk(than), ctx(mode)).score, `${mode} ${JSON.stringify(facts)}`);
+  better('heist', { tags: 'safe' });
+  better('heist', {}, { dmg: 2 });
+  better('brawlBall', { tags: 'wallbreak' });
+  better('brawlBall', { hp: 5 });
+  better('bounty', { range: 5 });
+  better('bounty', {}, { hp: 5, range: 1 });
+  better('hotZone', { tags: 'area' });
+  better('gemGrab', { tags: 'area' });
+  better('knockout', { tags: 'heal' });
+});
+
+test('fit always explains itself', () => {
+  for (const b of BRAWLERS) {
+    const f = fit(b, { mode: 'heist', map: MAP_BY_ID.get('heist-closed') });
+    assert.ok(Number.isFinite(f.score));
+    assert.equal(f.score, f.reasons.reduce((s, r) => s + r.pts, 0));
+    for (const r of f.reasons) assert.ok(r.text.length > 0 && r.pts !== 0);
+  }
+});
+
+test('synergy: a healer and a front-line tank help each other', () => {
+  const tank = mk({ hp: 5, range: 1 }), healer = mk({ tags: 'heal' });
+  assert.ok(pts(synergy(healer, [tank], ctx()), 'syn-heal') > 0);
+  assert.ok(pts(synergy(tank, [healer], ctx()), 'syn-heal') > 0);
+  assert.equal(pts(synergy(healer, [mk()], ctx()), 'syn-heal'), 0);
+});
+
+test('synergy: breaking walls hurts your own thrower', () => {
+  assert.ok(pts(synergy(mk({ tags: 'wallbreak' }), [mk({ tags: 'lob' })], ctx()), 'syn-walls') < 0);
+  assert.ok(pts(synergy(mk({ tags: 'lob' }), [mk({ tags: 'wallbreak' })], ctx()), 'syn-walls') < 0);
+});
+
+test('teamGaps: a team without a front line is told so, and a tank fills it', () => {
+  const gaps = teamGaps([mk({ range: 5 }), mk({ range: 4, dmg: 4 })], [], ctx('gemGrab'));
+  const front = gaps.find((g) => g.id === 'frontline');
+  assert.ok(front && front.text.length > 0 && front.pts > 0);
+  assert.equal(front.fills(mk({ hp: 5, range: 1 })), true);
+  assert.equal(front.fills(mk({ hp: 2 })), false);
+  assert.equal(teamGaps([mk({ hp: 5, range: 1 })], [], ctx('gemGrab')).some((g) => g.id === 'frontline'), false);
+});
+
+test('teamGaps: no front line is asked for in Bounty or on an open map', () => {
+  const team = [mk({ range: 5 })];
+  assert.equal(teamGaps(team, [], ctx('bounty')).some((g) => g.id === 'frontline'), false);
+  assert.equal(teamGaps(team, [], ctx('gemGrab', { open: 2 })).some((g) => g.id === 'frontline'), false);
+});
+
+test('teamGaps: answers are asked for only when the enemy shows the threat', () => {
+  const team = [mk()];
+  const ids = (enemies, c = ctx()) => teamGaps(team, enemies, c).map((g) => g.id);
+  assert.equal(ids([]).includes('antitank'), false);
+  assert.equal(ids([mk({ hp: 5, range: 1 })]).includes('antitank'), true);
+  assert.equal(ids([]).includes('antilob'), false);
+  assert.equal(ids([mk({ tags: 'lob' })]).includes('antilob'), true);
+  assert.equal(ids([mk({ tags: 'lob' })], ctx('knockout', { walls: 0 })).includes('antilob'), false);
+  assert.equal(ids([], ctx('heist')).includes('safe'), true);
+});
+
+test('exposure: averages the three worst matchups left in the pool', () => {
+  const tank = mk({ hp: 5, range: 1 });
+  const buster = () => mk({ range: 2, tags: 'tankbuster' });
+  const busters = [buster(), buster(), buster()];
+  const e = exposure(tank, [tank, ...busters, mk({ hp: 5, range: 1 })], ctx());
+  assert.equal(e.score, 2);
+  assert.deepEqual(e.counters.map((b) => b.id).sort(), busters.map((b) => b.id).sort());
+  assert.deepEqual(exposure(tank, [tank], ctx()), { score: 0, counters: [] });
+});
+
+test('scorePick: first pick with empty teams gives a finite, sorted, explained ranking', () => {
+  const c = { mode: 'gemGrab', map: MAP_BY_ID.get('gemGrab-mixed') };
+  const ranked = scorePick({ ctx: c, allies: [], enemies: [], pool: BRAWLERS, enemyPicksLeft: 3 });
+  assert.equal(ranked.length, BRAWLERS.length);
+  ranked.forEach((r, i) => {
+    assert.ok(Number.isFinite(r.score), r.brawler.name);
+    assert.ok(r.reasons.length >= 1, r.brawler.name);
+    if (i > 0) assert.ok(ranked[i - 1].score >= r.score);
+    for (let k = 1; k < r.reasons.length; k += 1) {
+      assert.ok(Math.abs(r.reasons[k - 1].pts) >= Math.abs(r.reasons[k].pts));
+    }
+  });
+});
+
+test('scorePick: countering the enemy picks moves a brawler up', () => {
+  const c = ctx('knockout', { walls: 0 });
+  const buster = mk({ tags: 'tankbuster' }), plain = mk();
+  const enemies = [mk({ hp: 5, range: 1, dmg: 4 })];
+  const ranked = scorePick({ ctx: c, allies: [], enemies, pool: [plain, buster], enemyPicksLeft: 0 });
+  assert.equal(ranked[0].brawler, buster);
+  assert.ok(ranked[0].reasons.some((r) => r.rule === 'tankbuster' && r.text.includes(enemies[0].name)));
+});
+
+test('scorePick: a brawler that fills a team gap outranks its twin that does not', () => {
+  const c = ctx('gemGrab');
+  const allies = [mk({ range: 5, dmg: 4, tags: 'area' }), mk({ range: 4, dmg: 4 })];
+  const twinTank = mk({ hp: 4, dmg: 4 }), twin = mk({ hp: 3, dmg: 4 });
+  const ranked = scorePick({ ctx: c, allies, enemies: [], pool: [twin, twinTank], enemyPicksLeft: 0 });
+  assert.equal(ranked[0].brawler, twinTank);
+  assert.ok(ranked[0].reasons.some((r) => r.rule === 'gap'));
+});
+
+test('scorePick: exposure counts while the enemy can still answer, not on the last pick', () => {
+  const c = ctx('knockout', { walls: 0 });
+  const tank = mk({ hp: 5, range: 1 });
+  const pool = [tank, mk({ tags: 'tankbuster' }), mk({ tags: 'tankbuster' }), mk({ tags: 'tankbuster' })];
+  const args = { ctx: c, allies: [], enemies: [], pool };
+  const early = scorePick({ ...args, enemyPicksLeft: 2 }).find((r) => r.brawler === tank);
+  const last = scorePick({ ...args, enemyPicksLeft: 0 }).find((r) => r.brawler === tank);
+  assert.ok(early.reasons.some((r) => r.rule === 'exposure' && r.pts < 0));
+  assert.equal(last.reasons.some((r) => r.rule === 'exposure'), false);
+  assert.ok(early.score < last.score);
+});
+
+test('scorePick: a brawler with nothing to say still gets a reason', () => {
+  const ranked = scorePick({ ctx: ctx(), allies: [], enemies: [], pool: [mk()], enemyPicksLeft: 0 });
+  assert.equal(ranked[0].reasons.length, 1);
+  assert.equal(ranked[0].reasons[0].pts, 0);
+});
+
+test('scoreBan: finite, sorted and explained over the whole roster', () => {
+  const ranked = scoreBan({ ctx: { mode: 'brawlBall', map: MAP_BY_ID.get('brawlBall-mixed') }, pool: BRAWLERS });
+  assert.equal(ranked.length, BRAWLERS.length);
+  ranked.forEach((r, i) => {
+    assert.ok(Number.isFinite(r.score) && r.reasons.length >= 1);
+    if (i > 0) assert.ok(ranked[i - 1].score >= r.score);
+  });
+});
+
+test('real data: an open Bounty map puts long range on top', () => {
+  const c = { mode: 'bounty', map: MAP_BY_ID.get('bounty-open') };
+  const top = scorePick({ ctx: c, allies: [], enemies: [], pool: BRAWLERS, enemyPicksLeft: 3 }).slice(0, 10);
+  const mean = top.reduce((s, r) => s + r.brawler.range, 0) / top.length;
+  assert.ok(mean >= 4, `mean range ${mean}: ${top.map((r) => r.brawler.name).join(', ')}`);
+});
+
+test('real data: a closed Brawl Ball map puts wall breakers in the top ten', () => {
+  const c = { mode: 'brawlBall', map: MAP_BY_ID.get('brawlBall-closed') };
+  const top = scorePick({ ctx: c, allies: [], enemies: [], pool: BRAWLERS, enemyPicksLeft: 3 }).slice(0, 10);
+  assert.ok(top.some((r) => r.brawler.tags.includes('wallbreak')), top.map((r) => r.brawler.name).join(', '));
+});
+
+test('real data: Heist puts safe damage on top', () => {
+  const c = { mode: 'heist', map: MAP_BY_ID.get('heist-mixed') };
+  const top = scorePick({ ctx: c, allies: [], enemies: [], pool: BRAWLERS, enemyPicksLeft: 3 }).slice(0, 5);
+  assert.ok(top.filter((r) => r.brawler.tags.includes('safe')).length >= 3, top.map((r) => r.brawler.name).join(', '));
+});
+
+test('matchup: no single duel is worth more than three points, and reasons still add up', () => {
+  const tank = mk({ hp: 5, range: 2, dmg: 5, tags: 'dash wallbreak' });
+  const thrower = mk({ hp: 1, range: 4, tags: 'lob' });
+  const raw = threat(tank, thrower, ctx()).reduce((s, r) => s + r.pts, 0);
+  assert.ok(raw > 3, `fixture should exceed the cap, got ${raw}`);
+  const m = matchup(tank, thrower, ctx());
+  assert.equal(m.score, 3);
+  assert.ok(Math.abs(m.reasons.reduce((s, r) => s + r.pts, 0) - 3) < 1e-9);
+  assert.equal(matchup(thrower, tank, ctx()).score, -3);
+});

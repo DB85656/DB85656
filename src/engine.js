@@ -1,0 +1,315 @@
+// Moteur de règles. Aucune règle ne cite un brawler : elles ne lisent que les
+// fiches (hp, range, dmg, tags) et le contexte (mode, traits de la carte).
+// Chaque fonction renvoie ses raisons : { pts, text, rule }.
+
+const has = (b, ...tags) => tags.some((t) => b.tags.includes(t));
+const sum = (reasons) => reasons.reduce((s, r) => s + r.pts, 0);
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const isTank = (b) => b.hp >= 4 && b.range <= 2;
+
+const CONTROL = ['stun', 'knockback', 'slow'];
+const MOBILITY = ['dash', 'fast', 'invis'];
+
+// Un duel, même à sens unique, ne pèse jamais plus que cela dans un classement.
+const DUEL_CAP = 3;
+
+// ——— Duels ————————————————————————————————————————————————————————————
+// Chaque règle dit pourquoi `a` prend l'avantage sur `b`.
+//   pts(a, b, map) → nombre de points, 0 si la règle ne s'applique pas
+//   act(nomDeB)    → phrase quand c'est notre brawler qui l'applique
+//   suffer(nomDeA) → phrase quand c'est lui qui la subit
+
+const DUEL_RULES = [
+  {
+    rule: 'outrange',
+    pts: (a, b, map) => {
+      if (a.range - b.range < 2) return 0;
+      const base = 1 + 0.5 * map.open;
+      return has(b, ...MOBILITY) ? base / 2 : base;
+    },
+    act: (y) => `tient ${y} à distance`,
+    suffer: (x) => `${x} le tient à distance`,
+  },
+  {
+    rule: 'dive',
+    pts: (a, b) => {
+      if (!has(a, 'dash', 'invis') || !(a.dmg >= 4 || has(a, 'burst'))) return 0;
+      if (b.hp > 2 || b.range < 3) return 0;
+      return has(b, ...CONTROL, 'escape') ? 1 : 2;
+    },
+    act: (y) => `plonge sur ${y}, trop fragile`,
+    suffer: (x) => `${x} lui saute dessus`,
+  },
+  {
+    rule: 'lob',
+    pts: (a, b, map) => {
+      if (!has(a, 'lob') || map.walls < 1) return 0;
+      if (has(b, 'lob', 'dash', 'wallbreak', 'invis', 'bounce')) return 0;
+      return 1 + 0.5 * map.walls;
+    },
+    act: (y) => `harcèle ${y} par-dessus les murs sans risque`,
+    suffer: (x) => `${x} le harcèle par-dessus les murs`,
+  },
+  {
+    rule: 'tankbuster',
+    pts: (a, b) => {
+      if (b.hp < 4) return 0;
+      if (has(a, 'tankbuster')) return 2;
+      return a.dmg >= 5 ? 1.5 : 0;
+    },
+    act: (y) => `fait fondre ${y}`,
+    suffer: (x) => `${x} le fait fondre`,
+  },
+  {
+    rule: 'tanky',
+    pts: (a, b, map) => {
+      if (!isTank(a) || map.open >= 2) return 0;
+      if (b.dmg > 3 || b.hp > 3) return 0;
+      if (has(b, ...CONTROL, 'tankbuster', ...MOBILITY, 'escape')) return 0;
+      if (has(b, 'lob') && map.walls >= 1 && !has(a, 'dash')) return 0;
+      return 1.5;
+    },
+    act: (y) => `trop solide pour ${y}`,
+    suffer: (x) => `${x} est trop solide pour lui`,
+  },
+  {
+    rule: 'peel',
+    pts: (a, b) => (has(a, ...CONTROL) && b.range <= 2 ? 1.5 : 0),
+    act: (y) => `stoppe les approches de ${y}`,
+    suffer: (x) => `${x} stoppe ses approches`,
+  },
+  {
+    rule: 'summons',
+    pts: (a, b) => (has(a, 'pierce', 'area') && has(b, 'summon') ? 1 : 0),
+    act: (y) => `nettoie les invocations de ${y}`,
+    suffer: (x) => `${x} nettoie ses invocations`,
+  },
+  {
+    rule: 'antiheal',
+    pts: (a, b) => (has(a, 'antiheal') && has(b, 'heal', 'selfheal') ? 1 : 0),
+    act: (y) => `coupe les soins de ${y}`,
+    suffer: (x) => `${x} coupe ses soins`,
+  },
+  {
+    rule: 'reveal',
+    pts: (a, b) => (has(a, 'reveal') && has(b, 'invis') ? 1.5 : 0),
+    act: (y) => `révèle ${y} quand il se cache`,
+    suffer: (x) => `${x} le révèle`,
+  },
+  {
+    rule: 'cover',
+    pts: (a, b, map) => {
+      if (!has(a, 'wallbreak')) return 0;
+      return has(b, 'lob') || (b.range <= 2 && map.walls >= 1) ? 1 : 0;
+    },
+    act: (y) => `casse les murs qui abritent ${y}`,
+    suffer: (x) => `${x} casse ses abris`,
+  },
+  {
+    rule: 'brawl',
+    pts: (a, b) => (
+      a.range <= 2 && a.dmg >= 4 && b.range <= 1 && a.hp >= b.hp - 1 && a.dmg >= b.dmg ? 1 : 0),
+    act: (y) => `gagne le corps-à-corps contre ${y}`,
+    suffer: (x) => `${x} gagne le corps-à-corps`,
+  },
+];
+
+/** Pourquoi `a` prend l'avantage sur `b`. */
+export function threat(a, b, ctx) {
+  const out = [];
+  for (const r of DUEL_RULES) {
+    const pts = r.pts(a, b, ctx.map);
+    if (pts > 0) out.push({ pts, rule: r.rule, text: cap(r.act(b.name)), against: cap(r.suffer(a.name)) });
+  }
+  return out;
+}
+
+/** Bilan du duel vu par `a` : ce qu'il fait à `b`, moins ce que `b` lui fait. */
+export function matchup(a, b, ctx) {
+  const reasons = [
+    ...threat(a, b, ctx).map(({ pts, rule, text }) => ({ pts, rule, text })),
+    ...threat(b, a, ctx).map(({ pts, rule, against }) => ({ pts: -pts, rule, text: against })),
+  ];
+  const total = sum(reasons);
+  if (Math.abs(total) <= DUEL_CAP) return { score: total, reasons };
+  const k = DUEL_CAP / Math.abs(total);
+  return { score: Math.sign(total) * DUEL_CAP, reasons: reasons.map((r) => ({ ...r, pts: r.pts * k })) };
+}
+
+// ——— Carte et mode ————————————————————————————————————————————————————
+
+const MAP_RULES = [
+  (b, map) => map.open === 2 && b.range >= 4 && [b.range === 5 ? 1.5 : 1, 'carte ouverte : sa portée domine'],
+  (b, map) => map.open === 2 && b.range <= 2 && [has(b, ...MOBILITY) ? -1 : -1.5, "carte ouverte : du mal à arriver au contact"],
+  (b, map) => map.open === 0 && b.range <= 2 && [1, 'carte fermée : approche à couvert'],
+  (b, map) => map.walls >= 1 && has(b, 'lob') && [map.walls === 2 ? 1.5 : 0.5, 'des murs : tire par-dessus, à l’abri'],
+  (b, map) => map.walls >= 1 && has(b, 'bounce') && [map.walls === 2 ? 1.5 : 0.5, 'des murs : ses tirs rebondissent derrière les abris'],
+  (b, map) => map.walls === 0 && has(b, 'lob') && [-1, "peu de murs : aucun abri d'où lancer"],
+  (b, map) => map.walls === 2 && b.range === 5 && !has(b, 'lob', 'wallbreak') && [-1, 'beaucoup de murs : lignes de tir bouchées'],
+  (b, map) => map.walls === 2 && has(b, 'wallbreak') && [0.5, 'beaucoup de murs : peut ouvrir la carte'],
+  (b, map) => map.bushes === 2 && (has(b, 'spread') || b.range <= 2) && [1, 'beaucoup de buissons : embuscades de près'],
+  (b, map) => map.bushes === 2 && has(b, 'reveal') && [1, 'beaucoup de buissons : les révèle'],
+  (b, map) => map.bushes === 2 && has(b, 'invis', 'area') && !has(b, 'reveal') && [0.5, 'beaucoup de buissons : les contrôle'],
+];
+
+const MODE_RULES = {
+  gemGrab: [
+    (b) => has(b, 'area', 'summon') && [1, 'Razzia : tient le centre'],
+    (b) => b.hp >= 3 && b.range >= 3 && [0.5, 'Razzia : peut porter les gemmes'],
+    (b) => has(b, 'heal') && [0.5, 'Razzia : garde le porteur en vie'],
+  ],
+  brawlBall: [
+    (b) => has(b, 'wallbreak') && [1, 'Brawlball : ouvre le but'],
+    (b) => b.hp >= 4 && [1, 'Brawlball : porte le ballon sous les tirs'],
+    (b) => has(b, 'knockback', 'stun') && [0.5, 'Brawlball : arrête le porteur'],
+    (b) => has(b, 'dash') && [0.5, 'Brawlball : perce avec le ballon'],
+    (b) => b.range === 5 && b.hp <= 2 && [-1, 'Brawlball : trop fragile pour la mêlée du ballon'],
+  ],
+  heist: [
+    (b) => has(b, 'safe') && [2, 'Braquage : vide vite le coffre'],
+    (b) => !has(b, 'safe') && b.dmg >= 4 && [0.5, 'Braquage : bons dégâts sur le coffre'],
+    (b) => b.dmg <= 2 && [-1.5, 'Braquage : trop peu de dégâts sur le coffre'],
+  ],
+  bounty: [
+    (b) => b.range >= 4 && [1, "Prime : prend des étoiles sans s'exposer"],
+    (b) => isTank(b) && [-1.5, "Prime : doit s'exposer et offre des étoiles"],
+    (b) => has(b, 'heal') && [0.5, "Prime : garde l'équipe en vie"],
+    (b) => has(b, 'escape') && [0.5, 'Prime : difficile à achever'],
+  ],
+  knockout: [
+    (b) => b.range >= 4 && [0.5, 'Hors-jeu : pression sans risque'],
+    (b) => has(b, 'heal') && [1, 'Hors-jeu : un soin vaut une vie'],
+    (b) => has(b, 'burst') && [0.5, 'Hors-jeu : une élimination décide la manche'],
+    (b) => isTank(b) && [-0.5, 'Hors-jeu : une approche ratée coûte la manche'],
+  ],
+  hotZone: [
+    (b) => has(b, 'area') && [1.5, 'Zone réservée : tient la zone'],
+    (b) => b.hp >= 4 && [1, 'Zone réservée : reste dans la zone'],
+    (b) => has(b, 'lob') && [0.5, 'Zone réservée : déloge ceux qui tiennent la zone'],
+    (b) => has(b, 'heal', 'summon') && [0.5, 'Zone réservée : aide à garder la zone'],
+    (b) => b.range === 5 && !has(b, 'area') && [-0.5, 'Zone réservée : ne peut pas tenir la zone'],
+  ],
+};
+
+/** Adéquation du brawler à la carte et au mode. */
+export function fit(b, ctx) {
+  const reasons = [];
+  const apply = (rules, kind, arg) => {
+    for (const rule of rules) {
+      const hit = rule(b, arg);
+      if (hit) reasons.push({ pts: hit[0], rule: kind, text: cap(hit[1]) });
+    }
+  };
+  apply(MAP_RULES, 'map', ctx.map);
+  apply(MODE_RULES[ctx.mode] ?? [], 'mode');
+  return { score: sum(reasons), reasons };
+}
+
+// ——— Équipe ———————————————————————————————————————————————————————————
+
+/** Ce que le brawler gagne ou perd avec les alliés déjà choisis. */
+export function synergy(b, allies, ctx) {
+  const out = [];
+  for (const ally of allies) {
+    if ((has(b, 'heal') && isTank(ally)) || (isTank(b) && has(ally, 'heal'))) {
+      out.push({ pts: 1, rule: 'syn-heal', text: has(b, 'heal') ? `Soigne ${ally.name} en première ligne` : `${ally.name} le soigne en première ligne` });
+    }
+    if ((has(b, 'wallbreak') && has(ally, 'lob')) || (has(b, 'lob') && has(ally, 'wallbreak'))) {
+      out.push({ pts: -0.5, rule: 'syn-walls', text: has(b, 'wallbreak') ? `Casse les abris de ${ally.name}` : `${ally.name} casse ses abris` });
+    }
+    if (ctx.map.walls === 2 && has(b, 'wallbreak') && ally.range === 5 && !has(ally, 'lob')) {
+      out.push({ pts: 0.5, rule: 'syn-open', text: `Ouvre des lignes de tir pour ${ally.name}` });
+    }
+  }
+  return out;
+}
+
+/** Les manques de l'équipe, chacun avec le test qui dit si un brawler le comble. */
+export function teamGaps(allies, enemies, ctx) {
+  const { mode, map } = ctx;
+  const none = (test) => !allies.some(test);
+  const gaps = [];
+  const add = (id, pts, text, fills, needed = true) => {
+    if (needed && none(fills)) gaps.push({ id, pts, text, fills });
+  };
+
+  add('frontline', 1.5, 'pas de première ligne', (b) => b.hp >= 4, mode !== 'bounty' && map.open < 2);
+  add('range', 1.5, 'pas de longue portée', (b) => b.range >= 4, map.open > 0);
+  add('damage', 1, 'manque de dégâts', (b) => b.dmg >= 4);
+  add('antitank', 1.5, "rien pour arrêter leur tank",
+    (b) => has(b, 'tankbuster', ...CONTROL) || b.dmg >= 5, enemies.some(isTank));
+  add('antilob', 1.5, "personne pour atteindre leur lanceur",
+    (b) => has(b, 'dash', 'lob', 'wallbreak', 'invis', 'bounce'),
+    map.walls >= 1 && enemies.some((e) => has(e, 'lob')));
+  add('wallbreak', 1, 'pas de casse-murs pour ouvrir le but', (b) => has(b, 'wallbreak'),
+    mode === 'brawlBall' && map.walls >= 1);
+  add('safe', 1.5, 'personne pour vider le coffre', (b) => has(b, 'safe'), mode === 'heist');
+  add('zone', 1, mode === 'hotZone' ? 'personne pour tenir la zone' : 'personne pour tenir le centre',
+    (b) => has(b, 'area', 'summon'), mode === 'hotZone' || mode === 'gemGrab');
+  return gaps;
+}
+
+// ——— Classements ——————————————————————————————————————————————————————
+
+/** À quel point le brawler peut être contré par ce qui reste disponible. */
+export function exposure(b, pool, ctx) {
+  const worst = pool
+    .filter((o) => o.id !== b.id)
+    .map((o) => ({ o, s: matchup(b, o, ctx).score }))
+    .sort((x, y) => x.s - y.s)
+    .slice(0, 3);
+  if (worst.length === 0) return { score: 0, counters: [] };
+  const mean = worst.reduce((s, w) => s + w.s, 0) / worst.length;
+  return { score: Math.max(0, -mean), counters: worst.filter((w) => w.s < 0).map((w) => w.o) };
+}
+
+const NEUTRAL = { pts: 0, rule: 'neutral', text: 'Ni atout ni défaut marqué ici' };
+
+function finish(brawler, reasons) {
+  const kept = reasons.filter((r) => r.pts !== 0).sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
+  return { brawler, score: sum(kept), reasons: kept.length ? kept : [NEUTRAL] };
+}
+
+const byScore = (x, y) => y.score - x.score || x.brawler.name.localeCompare(y.brawler.name);
+const names = (list) => list.map((b) => b.name).join(', ');
+
+/**
+ * Classe les brawlers de `pool` pour le camp `allies` face à `enemies`.
+ * `enemyPicksLeft` : nombre de picks que l'adversaire peut encore faire après le nôtre.
+ */
+export function scorePick({ ctx, allies, enemies, pool, enemyPicksLeft }) {
+  const gaps = teamGaps(allies, enemies, ctx);
+  const gapScale = allies.length / 2;
+  return pool.map((b) => {
+    const reasons = [...fit(b, ctx).reasons, ...synergy(b, allies, ctx)];
+    for (const e of enemies) reasons.push(...matchup(b, e, ctx).reasons);
+    for (const g of gaps) {
+      if (g.fills(b)) reasons.push({ pts: g.pts * gapScale, rule: 'gap', text: `Comble un manque : ${g.text}` });
+    }
+    if (enemyPicksLeft > 0) {
+      const rest = pool.filter((o) => o.id !== b.id);
+      const e = exposure(b, rest, ctx);
+      if (e.score > 0) {
+        reasons.push({ pts: -0.5 * e.score, rule: 'exposure', text: `Risque de contre : ${names(e.counters)} encore disponibles` });
+      }
+    }
+    return finish(b, reasons);
+  }).sort(byScore);
+}
+
+/** Classe les brawlers à bannir : forts sur cette carte et difficiles à contrer. */
+export function scoreBan({ ctx, pool }) {
+  return pool.map((b) => {
+    const others = pool.filter((o) => o.id !== b.id);
+    const reasons = [...fit(b, ctx).reasons];
+    if (others.length) {
+      const mean = others.reduce((s, o) => s + matchup(b, o, ctx).score, 0) / others.length;
+      if (mean > 0) reasons.push({ pts: 3 * mean, rule: 'dominance', text: 'Prend le dessus sur la plupart des brawlers restants' });
+      else if (mean < 0) reasons.push({ pts: 3 * mean, rule: 'dominance', text: 'Dominé par la plupart des brawlers restants' });
+      const e = exposure(b, others, ctx);
+      if (e.score > 0) reasons.push({ pts: -0.5 * e.score, rule: 'exposure', text: `Se contre avec ${names(e.counters)}` });
+      else reasons.push({ pts: 1, rule: 'exposure', text: 'Aucun vrai contre disponible' });
+    }
+    return finish(b, reasons);
+  }).sort(byScore);
+}

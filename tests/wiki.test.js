@@ -152,3 +152,9 @@ test('effects ignores an ammo cost and a projectile speed', () => {
   assert.deepEqual(effects('Throws with 10% more speed.'), []);
   assert.deepEqual(effects('Loads a fourth rocket, increasing ammo capacity.'), ['reload']);
 });
+
+test('effects: slowing the enemy is control, not mobility', () => {
+  assert.deepEqual(effects('Sides of the triangle slow enemy movement speed by 15% for 2 seconds.'), ['control']);
+  assert.deepEqual(effects('Gains 20% extra movement speed near walls.'), ['mobility']);
+  assert.deepEqual(effects('Gain 30% Movement Speed for 2.5 sec.'), ['mobility']);
+});

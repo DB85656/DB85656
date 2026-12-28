@@ -68,7 +68,7 @@ const DEFENSIVE = /\b(damage (\w+ ){0,3}(takes?|receives?|taken|received)|incomi
 const OFFENSIVE = /\b(deal\w*|does|do|adds?|gains?|extra|additional|more|bonus|increas\w+|double|triple)\b[^.]{0,30}\bdamage\b|\+\d+%? damage|damage per second|\bburn\w*|\bon fire\b|damages? (\w+ )?enemies|hurt enemies|\d+% more (?!health|speed)\w+|\bdamage (is )?(increased|boost\w*)/i;
 
 const EFFECTS = [
-  ['mobility', /\b(dash(es|ing)?|jumps?|leaps?|teleports?|movement speed|(moves?|runs?) (\d+% )?faster|speed boost|travels? to|fl(y|ies) into the air)\b|\+\d+% speed/i],
+  ['mobility', /\b(dash(es|ing)?|jumps?|leaps?|teleports?|(gains?|increas\w+|boost\w*|extra|more) ([\w%]+ ){0,3}movement speed|movement speed (is )?(increased|boost\w*)|(moves?|runs?) (\d+% )?faster|speed boost|travels? to|fl(y|ies) into the air)\b|\+\d+% speed/i],
   ['heal', /\bheal(s|ed|ing)?\b|\bregenerat\w+|\b(regain|recover|restor)\w* [^.]{0,40}(health|hit points)\b|health is (fully )?restored/i],
   ['shield', (t) => DEFENSIVE.test(t) || /\b(shield\w*|immun\w+|invulnerab\w+|untargetable)\b|\+\d+ health\b/i.test(t)],
   ['control', /\b(slow(s|ed|ing)?|stun(s|ned|ning)?|knock(s|ed|ing)? ?(\w+ ){0,3}(back|up|upwards)|pull(s|ed|ing)?|push(es|ed|ing)?|immobili\w+|freez\w+|silenc\w+|root(s|ed)?|hypnoti\w+|sleep)\b|prevent\w* (the enemy|them|enemies) from attacking|enemies in the air/i],

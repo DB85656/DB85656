@@ -112,7 +112,7 @@ h1 { font: 800 56px/0.9 var(--font-display); text-transform: uppercase; letter-s
 .board-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .where { font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); overflow-wrap: anywhere; }
 .undo {
-  min-height: 40px; padding: 4px 14px; border-radius: 999px; border: 1.5px solid var(--ink); background: transparent;
+  min-height: 44px; padding: 4px 14px; border-radius: 999px; border: 1.5px solid var(--ink); background: transparent;
   font-size: 13px; font-weight: 700; white-space: nowrap;
 }
 .undo:disabled { opacity: .35; cursor: default; }

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aide à la draft Brawl Stars</title>
+<meta name="claude:search" content="Outil de draft pour le mode classé de Brawl Stars, pensé pour le téléphone. On choisit le mode et la carte, on touche les bans puis les picks dans l'ordre 1-2-2-1, et la page classe les brawlers restants avec les raisons : contres, carte, mode, manques de l'équipe. Feuille de match claire ou sombre, équipe bleue contre équipe rouge. Aussi appelé draft helper, aide au pick, counter picker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;700&family=Sofia+Sans+Extra+Condensed:wght@600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="app">
+  <section id="ecran-reglages" class="screen" hidden>
+    <header class="masthead">
+      <p class="kicker">Mode classé · 3 contre 3</p>
+      <h1>Aide à la draft</h1>
+      <p class="lede">Touche les bans et les picks au fil de la draft. Chaque conseil vient avec sa raison.</p>
+    </header>
+
+    <div class="step">
+      <h2><span class="step-n">1</span> Mode</h2>
+      <div id="choix-mode" class="chips two" role="radiogroup" aria-label="Mode de jeu"></div>
+    </div>
+    <div class="step">
+      <h2><span class="step-n">2</span> Carte</h2>
+      <div id="choix-carte" class="chips" role="radiogroup" aria-label="Carte"></div>
+    </div>
+    <div class="step">
+      <h2><span class="step-n">3</span> Qui choisit en premier ?</h2>
+      <div id="choix-premier" class="segmented" role="radiogroup" aria-label="Premier pick"></div>
+    </div>
+
+    <button id="commencer" class="cta" type="button">Commencer la draft</button>
+    <button id="reprendre" class="ghost" type="button" hidden>Reprendre la draft précédente</button>
+
+    <aside class="preview" aria-live="polite">
+      <h2>Les plus sûrs en premier pick ici</h2>
+      <ol id="apercu" class="preview-list"></ol>
+    </aside>
+
+    <p class="fineprint">Outil de fan, sans lien avec Supercell. Les fiches des brawlers sont écrites à la main et peuvent dater : celles marquées « à vérifier » sont les moins sûres.</p>
+  </section>
+
+  <section id="ecran-draft" class="screen" hidden>
+    <header class="board" id="tableau"></header>
+    <div class="turn" id="tour" aria-live="polite"></div>
+
+    <section aria-labelledby="titre-classement">
+      <h2 id="titre-classement" class="section-title"></h2>
+      <ol id="classement" class="ranking"></ol>
+      <button id="voir-plus" class="ghost" type="button">Voir la suite du classement</button>
+    </section>
+
+    <section id="manques" class="gaps" hidden></section>
+    <section id="bilan" class="verdict" hidden></section>
+
+    <section id="tous" aria-labelledby="titre-tous">
+      <h2 id="titre-tous" class="section-title">Tous les brawlers</h2>
+      <label class="search" for="recherche">
+        <span class="visually-hidden">Chercher un brawler</span>
+        <input id="recherche" type="search" inputmode="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Chercher un brawler">
+      </label>
+      <div id="grille" class="grid"></div>
+    </section>
+
+    <footer class="foot">
+      <button id="nouvelle" class="ghost" type="button">Nouvelle draft</button>
+    </footer>
+  </section>
+</main>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

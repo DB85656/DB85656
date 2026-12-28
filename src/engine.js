@@ -207,10 +207,23 @@ export function fit(b, ctx) {
 
 // ——— Équipe ———————————————————————————————————————————————————————————
 
+// Rôle occupé dans une équipe de trois ; deux brawlers du même rôle se gênent.
+function role(b) {
+  if (has(b, 'lob')) return 'lanceur';
+  if (has(b, 'heal')) return 'soigneur';
+  if (isTank(b)) return 'tank';
+  if (b.range <= 1) return 'combattant de mêlée';
+  return null;
+}
+
 /** Ce que le brawler gagne ou perd avec les alliés déjà choisis. */
 export function synergy(b, allies, ctx) {
   const out = [];
+  const mine = role(b);
   for (const ally of allies) {
+    if (mine && role(ally) === mine) {
+      out.push({ pts: -1, rule: 'syn-dup', text: `Déjà un ${mine} dans l'équipe : ${ally.name}` });
+    }
     if ((has(b, 'heal') && isTank(ally)) || (isTank(b) && has(ally, 'heal'))) {
       out.push({ pts: 1, rule: 'syn-heal', text: has(b, 'heal') ? `Soigne ${ally.name} en première ligne` : `${ally.name} le soigne en première ligne` });
     }

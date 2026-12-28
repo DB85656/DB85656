@@ -296,3 +296,26 @@ test('matchup: no single duel is worth more than three points, and reasons still
   assert.ok(Math.abs(m.reasons.reduce((s, r) => s + r.pts, 0) - 3) < 1e-9);
   assert.equal(matchup(thrower, tank, ctx()).score, -3);
 });
+
+test('synergy: a second brawler in the same role is worth less than the first', () => {
+  const tank = () => mk({ hp: 5, range: 1 });
+  const dup = (b, allies) => pts(synergy(b, allies, ctx()), 'syn-dup');
+  assert.equal(dup(tank(), [tank()]), -1);
+  assert.equal(dup(tank(), [tank(), tank()]), -2);
+  assert.equal(dup(mk({ tags: 'lob' }), [mk({ tags: 'lob' })]), -1);
+  assert.equal(dup(mk({ tags: 'heal' }), [mk({ tags: 'heal' })]), -1);
+  assert.equal(dup(mk({ hp: 3, range: 1 }), [mk({ hp: 2, range: 1 })]), -1, 'two melee assassins');
+  assert.equal(dup(mk({ range: 5 }), [mk({ range: 5 })]), 0, 'two snipers are fine');
+  assert.equal(dup(tank(), [mk({ tags: 'lob' }), mk({ tags: 'heal' })]), 0);
+  const named = synergy(tank(), [mk({ name: 'Rempart', hp: 5, range: 1 })], ctx()).find((r) => r.rule === 'syn-dup');
+  assert.ok(named.text.includes('Rempart'));
+});
+
+test('real data: after a tank, the next best picks are not two more tanks', () => {
+  const c = { mode: 'brawlBall', map: MAP_BY_ID.get('brawlBall-closed') };
+  const tank = BRAWLERS.find((b) => b.id === 'elprimo');
+  const pool = BRAWLERS.filter((b) => b !== tank);
+  const top = scorePick({ ctx: c, allies: [tank], enemies: [], pool, enemyPicksLeft: 2 }).slice(0, 3);
+  const tanks = top.filter((r) => r.brawler.hp >= 4 && r.brawler.range <= 2).length;
+  assert.ok(tanks <= 1, top.map((r) => r.brawler.name).join(', '));
+});

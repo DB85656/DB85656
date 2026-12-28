@@ -102,3 +102,35 @@ test('map ids from earlier versions still exist, so saved drafts keep loading', 
     assert.ok(ids.has(id), id);
   }
 });
+
+test('health and range grades follow the real numbers', async () => {
+  const { gradeHp, gradeRange } = await import('../src/data/brawlers.js');
+  assert.deepEqual([2400, 2800, 2900, 3400, 3500, 4400, 4800, 5400, 5500, 6800].map(gradeHp), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+  // Les catégories du jeu : courte < 4 cases, normale < 7, longue ≤ 9, très longue au-delà.
+  assert.deepEqual([2, 3.67, 4, 5.5, 5.67, 6.67, 7, 9, 9.33, 10].map(gradeRange), [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+});
+
+test('a sheet takes its grades from the real numbers unless one is set by hand', async () => {
+  const { BY_ID } = await import('../src/data/brawlers.js');
+  const { STATS } = await import('../src/data/stats.js');
+  const of = (id) => BY_ID.get(id);
+  assert.equal(of('elprimo').hp, 5);
+  assert.equal(of('elprimo').range, 1);
+  assert.equal(of('piper').hp, 1);
+  assert.equal(of('piper').range, 5);
+  assert.equal(of('jessie').hp, 2);
+  // Fusil à dispersion : 7,67 cases de portée, mais ses dégâts se font de près.
+  assert.equal(STATS.shelly.range, 7.67);
+  assert.equal(of('shelly').range, 2);
+  // Meg se bat dans son robot, bien plus solide que ses 2 400 PV.
+  assert.equal(of('meg').hp, 4);
+  assert.equal(of('shelly').stats, STATS.shelly);
+});
+
+test('a grade with no hand value and no real number yet falls back to the middle', async () => {
+  const { graded, gradeHp } = await import('../src/data/brawlers.js');
+  assert.equal(graded(null, 6800, gradeHp), 5);
+  assert.equal(graded(2, 6800, gradeHp), 2);
+  assert.equal(graded(null, null, gradeHp), 3);
+  assert.equal(graded(null, undefined, gradeHp), 3);
+});

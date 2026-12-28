@@ -10,7 +10,7 @@ import {
 import { scorePick, scoreBan, teamGaps, verdict } from './engine.js';
 import { anticipate, bestPair, forecast } from './plan.js';
 import { loadout } from './loadout.js';
-import { update, loadHistory, summary, report, notes, toggleWrong, MAX_ENTRIES } from './history.js';
+import { update, loadHistory, summary, report, notes, toggleWrong, habits, MAX_ENTRIES } from './history.js';
 import { scopeFilter, nextScope, lowerFirst } from './scope.js';
 import { merge, mirror, readStore } from './sync.js';
 import { serialize, loadDraft, loadPool, placeholderId, onlyListed, keepPrevious } from './store.js';
@@ -138,7 +138,17 @@ function restore(data) {
 /** Les fiches d'une équipe qui comptent dans les calculs (sans les brawlers hors liste). */
 const squad = (ids) => onlyListed(ids).map(sheet);
 
-const context = (mapId) => ({ mode: MAP_BY_ID.get(mapId).mode, map: MAP_BY_ID.get(mapId) });
+// Les bans habituels, lus dans le journal sans la draft en cours.
+let learned = { from: null, at: null, value: new Map() };
+function usual() {
+  const at = state.meta?.at ?? null;
+  if (learned.from !== state.history || learned.at !== at) {
+    learned = { from: state.history, at, value: habits(state.history.filter((e) => e.at !== at)) };
+  }
+  return learned.value;
+}
+
+const context = (mapId) => ({ mode: MAP_BY_ID.get(mapId).mode, map: MAP_BY_ID.get(mapId), usual: usual() });
 
 function pool(d) {
   const used = taken(d);
@@ -148,10 +158,10 @@ function pool(d) {
 /** Le filtre « mes brawlers » pour nos picks dans l'état `d`. */
 const mineFilter = (d, free) => scopeFilter({ scope: state.scope, mine: state.pool, us: d.us, free });
 
-/** Notre classement quand c'est à nous de choisir dans l'état `d`. */
-function ourRanking(d) {
+/** Notre classement quand c'est à nous de choisir dans l'état `d` ; `everyone` : sans le filtre « mes brawlers ». */
+function ourRanking(d, { everyone = false } = {}) {
   const free = pool(d);
-  const may = mineFilter(d, free);
+  const may = everyone ? { allow: () => true } : mineFilter(d, free);
   const theirLeft = picksLeft(d, 'them');
   const args = { ctx: context(d.mapId), pool: free, allies: squad(d.us), enemies: squad(d.them) };
   const base = scorePick({ ...args, enemyPicksLeft: theirLeft }).filter((e) => may.allow(e.brawler));
@@ -194,10 +204,10 @@ function analyse(d) {
   return { ranked, duo: streak(d) === 2 ? duoFor(d, ranked) : null, may };
 }
 
-// Le calcul ne change que si la draft, le filtre ou ma liste changent.
+// Le calcul ne change que si la draft, le filtre, ma liste ou les bans habituels changent.
 let cached = { key: null, value: null };
 function analysis(d) {
-  const key = [d, state.scope, state.pool];
+  const key = [d, state.scope, state.pool, usual()];
   if (!cached.key || key.some((k, i) => k !== cached.key[i])) cached = { key, value: analyse(d) };
   return cached.value;
 }
@@ -276,6 +286,7 @@ function renderJournal() {
     <ul class="journal-lines">
       ${line('Quand le bilan nous donnait l’avantage', s.ahead)}
       ${line('Quand il le donnait à l’adversaire', s.behind)}
+      ${s.followed.of ? `<li>Nos picks pris dans le top 5 de l’outil : ${s.followed.top} sur ${s.followed.of}</li>` : ''}
       ${s.flagged ? `<li>${plural(s.flagged, 'conseil')} signalé${s.flagged > 1 ? 's' : ''} comme faux</li>` : ''}
     </ul>
     ${copy}
@@ -581,9 +592,18 @@ function commit(next, { keepScroll = false } = {}) {
   if (next && document.activeElement === document.body) $('tour').focus({ preventScroll: true });
 }
 
+/** Retient le rang que l'outil donnait à notre pick `id`, parmi tous les brawlers libres. */
+function noteRank(d, id) {
+  if (d.phase !== 'picks' || turn(d) !== 'us' || !state.meta) return;
+  const rank = ourRanking(d, { everyone: true }).ranked.findIndex((e) => e.brawler.id === id) + 1;
+  const others = state.meta.ranks.filter((r) => r.id !== id);
+  state.meta = { ...state.meta, ranks: rank ? [...others, { id, rank }] : others };
+}
+
 function take(id, el) {
   const d = state.draft;
   const src = el?.dataset.src;
+  noteRank(d, id);
   // Plusieurs bans d'affilée depuis la grille : on reste où l'on est.
   commit(enter(d, id), { keepScroll: src === 'grid' && d.phase === 'bans' && d.bans.length < MAX_BANS - 1 });
   // Depuis la recherche, le clavier reste ouvert pour la saisie suivante.

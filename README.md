@@ -36,6 +36,11 @@ Autour de la draft :
   Un second appui sur le résultat le retire. Ouverte comme artifact Claude, la
   page en garde une copie dans son magasin de données (`src/sync.js`) : le
   journal suit d'un appareil à l'autre et Claude peut le relire sur demande.
+  Chaque ligne garde le rang que l'outil donnait à nos picks : on voit si une
+  défaite vient d'un conseil suivi ou d'un pick pris ailleurs.
+- **Bans habituels** : dès trois drafts notées, un brawler banni dans au moins
+  la moitié des vingt dernières passe en tête des bans, avec la raison ; s'il
+  reste libre, il est signalé comme une occasion à prendre.
 
 ## Corriger ou compléter les données
 
@@ -66,6 +71,13 @@ c'est fiable dans l'ensemble, pas à 100 %. Les dégâts (de 1 à 5) et les
 - **Duels** (`src/engine.js`, `DUEL_RULES`) : onze règles du type « tient à
   distance », « plonge sur un fragile », « fait fondre les tanks ». Un duel
   vaut au plus 3 points.
+- **Duels d'équipe** (`clash`) : une même règle ne compte plein qu'une fois par
+  auteur et par cible. Un plongeur ne saute que sur une cible à la fois, trois
+  réponses au même adversaire font double emploi : chaque répétition vaut la
+  moitié de la précédente, dans le bilan final comme dans les suggestions.
+- **Bans habituels** (`habits` dans `src/history.js`) : le moteur ne lit que des
+  capacités et ignore qu'un brawler est trop fort en ce moment ; les bans du
+  journal le lui disent.
 - **Carte et mode** : la portée domine sur carte ouverte, les lanceurs aiment
   les murs, le Braquage veut des dégâts sur le coffre, etc.
 - **Équipe** : un manque comblé rapporte des points, un rôle en double en coûte.

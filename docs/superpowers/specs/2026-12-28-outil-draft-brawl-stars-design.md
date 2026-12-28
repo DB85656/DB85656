@@ -70,3 +70,18 @@ vraies parties.
 Liste « mes brawlers », anticipation de la réponse adverse, duo pour deux
 picks d'affilée, réponses préparées pendant le tour adverse, conseil de gadget
 et de pouvoir star, journal des résultats.
+
+## Ajustements d'après le journal (28 décembre 2026)
+
+Quatre vraies drafts ont montré trois défauts, corrigés :
+
+- Le bilan comptait plein la même chose répétée (un seul plongeur adverse
+  pesait sur nos trois brawlers). Une règle ne compte désormais plein qu'une
+  fois par auteur et par cible, puis moitié à chaque répétition, dans le bilan
+  et dans les suggestions.
+- Les bans ignoraient la méta. Le journal apprend les bans habituels du joueur
+  et les propose en premier.
+- Le journal ne disait pas si un pick suivait le conseil. Il garde maintenant
+  le rang de chacun de nos picks.
+
+Non traité : l'outil ne sait pas lequel de nos trois picks est celui du joueur.

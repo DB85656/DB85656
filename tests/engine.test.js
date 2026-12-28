@@ -498,3 +498,21 @@ test('scorePick: a usual ban left free is worth taking, for either side', () => 
   assert.equal(why.pts, 2);
   assert.equal(why.text, 'Libre, alors que tes 4 dernières drafts le bannissaient toutes');
 });
+
+test('joining: the quick way to weigh a candidate gives exactly what the whole team clash gives', async () => {
+  const { clash, joining } = await import('../src/engine.js');
+  const c = { mode: 'gemGrab', map: MAP_BY_ID.get('gemGrab-mixed') };
+  let seed = 3;
+  const next = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  for (let round = 0; round < 40; round += 1) {
+    const picked = new Set();
+    while (picked.size < 5) picked.add(BRAWLERS[next(BRAWLERS.length)]);
+    const all = [...picked];
+    const allies = all.slice(0, round % 3), enemies = all.slice(2, 2 + 1 + (round % 3));
+    const join = joining(allies, enemies, c);
+    for (const b of BRAWLERS) {
+      if (picked.has(b)) continue;
+      assert.deepEqual(join(b), clash([...allies, b], enemies, c)[allies.length], `${b.name} avec ${allies.map((x) => x.name)} contre ${enemies.map((x) => x.name)}`);
+    }
+  }
+});

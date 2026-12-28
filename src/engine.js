@@ -201,6 +201,39 @@ export function clash(us, them, ctx) {
   return out;
 }
 
+/**
+ * Les duels d'un candidat qui rejoint `allies` face à `enemies` : la dernière
+ * ligne de `clash([...allies, b], enemies, ctx)`, sans recalculer à chaque
+ * candidat les duels des alliés déjà choisis.
+ */
+export function joining(allies, enemies, ctx) {
+  // Ce que les alliés font déjà à chaque adversaire, et ce que chacun leur fait déjà.
+  const done = new Map();
+  allies.forEach((a) => enemies.forEach((e, j) => {
+    for (const r of matchup(a, e, ctx).reasons) {
+      const key = `${r.pts > 0 ? '+' : '-'}${r.rule}:${j}`;
+      const sizes = done.get(key);
+      if (sizes) sizes.push(Math.abs(r.pts)); else done.set(key, [Math.abs(r.pts)]);
+    }
+  }));
+  return (b) => {
+    const mine = [];
+    enemies.forEach((e, j) => {
+      for (const reason of matchup(b, e, ctx).reasons) mine.push({ reason, j, size: Math.abs(reason.pts), ours: reason.pts > 0 });
+    });
+    return mine.map((c) => {
+      let repeats = 0;
+      // La même règle déjà comptée pour ce candidat face à un autre adversaire.
+      for (const o of mine) {
+        if (o !== c && o.ours === c.ours && o.reason.rule === c.reason.rule && (o.size > c.size || (o.size === c.size && o.j < c.j))) repeats += 1;
+      }
+      // Les alliés passent devant le dernier arrivé, à points égaux aussi.
+      for (const size of done.get(`${c.ours ? '+' : '-'}${c.reason.rule}:${c.j}`) ?? []) if (size >= c.size) repeats += 1;
+      return repeats ? { ...c.reason, pts: c.reason.pts * REPEAT ** repeats } : c.reason;
+    });
+  };
+}
+
 // ——— Carte et mode ————————————————————————————————————————————————————
 
 const MAP_RULES = [
@@ -394,10 +427,10 @@ const names = (list) => list.map((b) => b.name).join(', ');
 export function scorePick({ ctx, allies, enemies, pool, enemyPicksLeft }) {
   const gaps = teamGaps(allies, enemies, ctx);
   const gapScale = allies.length / 2;
+  const duels = joining(allies, enemies, ctx);
   return pool.map((b) => {
     const reasons = [...fit(b, ctx).reasons, ...synergy(b, allies, ctx), ...habit(b, ctx)];
-    // Les duels du candidat une fois dans l'équipe : dernier arrivé, il passe après les alliés.
-    if (enemies.length) reasons.push(...clash([...allies, b], enemies, ctx)[allies.length]);
+    reasons.push(...duels(b));
     for (const g of gaps) {
       if (g.fills(b)) reasons.push({ pts: g.pts * gapScale, rule: 'gap', text: `Comble un manque : ${g.text}` });
     }

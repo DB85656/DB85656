@@ -7,7 +7,8 @@
 <meta name="claude:search" content="Outil de draft pour le mode classé de Brawl Stars, pensé pour le téléphone. On choisit le mode et la carte, on touche les bans puis les picks dans l'ordre 1-2-2-1, et la page classe les brawlers restants avec les raisons : contres, carte, mode, manques de l'équipe. Feuille de match claire ou sombre, équipe bleue contre équipe rouge. Aussi appelé draft helper, aide au pick, counter picker.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;700&family=Sofia+Sans+Extra+Condensed:wght@600;800&display=swap" rel="stylesheet">
+<!-- Polices chargées sans bloquer l'affichage : hors ligne, la page reste utilisable avec les polices du téléphone. -->
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400;600;700&family=Sofia+Sans+Extra+Condensed:wght@600;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -47,6 +48,14 @@
     <header class="board" id="tableau"></header>
     <div class="turn" id="tour" aria-live="polite"></div>
 
+    <div id="saisie" class="entry">
+      <label class="search" for="recherche">
+        <span class="visually-hidden">Chercher un brawler</span>
+        <input id="recherche" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Chercher un brawler : 2 lettres suffisent">
+      </label>
+      <div id="resultats" class="grid" hidden></div>
+    </div>
+
     <section aria-labelledby="titre-classement">
       <h2 id="titre-classement" class="section-title"></h2>
       <ol id="classement" class="ranking"></ol>
@@ -58,10 +67,6 @@
 
     <section id="tous" aria-labelledby="titre-tous">
       <h2 id="titre-tous" class="section-title">Tous les brawlers</h2>
-      <label class="search" for="recherche">
-        <span class="visually-hidden">Chercher un brawler</span>
-        <input id="recherche" type="search" inputmode="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Chercher un brawler">
-      </label>
       <div id="grille" class="grid"></div>
     </section>
 

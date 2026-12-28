@@ -58,6 +58,7 @@ qui en déduisent les contres.
 
 ## Limite connue
 
-Les fiches viennent de la connaissance du jeu jusqu'à mi-2026, complétée si
-possible par une vérification en ligne de la liste des brawlers. Les
-équilibrages récents sont à corriger dans `src/data/brawlers.js`.
+La liste des 111 brawlers (jusqu'à décembre 2026) a été vérifiée par recherche
+web. Les fiches des brawlers sortis depuis fin 2025 sont écrites d'après des
+guides en ligne et marquées « à vérifier ». Les équilibrages récents sont à
+corriger dans `src/data/brawlers.js`.

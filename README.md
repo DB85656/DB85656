@@ -30,7 +30,9 @@ changes d'application.
 | `src/data/tags.js` | la liste des étiquettes et leur sens |
 | `src/data/maps.js` | les cartes : ouverture, murs, buissons (de 0 à 2) |
 
-Les fiches marquées `check` ont été écrites de mémoire et sont les moins sûres.
+La liste compte les 111 brawlers sortis jusqu'à décembre 2026. Les fiches
+marquées `check` (brawlers récents) viennent de guides en ligne et sont les
+moins sûres : vérifie-les en jeu.
 Après une modification, `npm test` vérifie que les fiches sont bien formées.
 
 ## Comment il raisonne

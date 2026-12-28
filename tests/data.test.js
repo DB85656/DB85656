@@ -59,3 +59,21 @@ test('each mode offers its three generic maps', () => {
     }
   }
 });
+
+test('the roster covers every brawler released up to December 2026', () => {
+  assert.equal(BRAWLERS.length, 111);
+  for (const id of ['damian', 'starrnova', 'bolt', 'nori', 'wendy', 'cosmo', 'vince', 'thunderfrogs', 'rey', 'ruby']) {
+    assert.ok(BY_ID.has(id), `missing ${id}`);
+  }
+});
+
+test('no fact sheet is left empty', () => {
+  for (const b of BRAWLERS) {
+    assert.ok(b.tags.length > 0 || b.id === 'belle', `${b.name} has no tags`);
+    assert.ok(!/incomplète/i.test(b.note), `${b.name} is a stub`);
+  }
+});
+
+test('every fact sheet has a note to show', () => {
+  for (const b of BRAWLERS) assert.ok(typeof b.note === 'string' && b.note.length > 10, b.name);
+});

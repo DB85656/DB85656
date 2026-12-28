@@ -319,3 +319,22 @@ test('real data: after a tank, the next best picks are not two more tanks', () =
   const tanks = top.filter((r) => r.brawler.hp >= 4 && r.brawler.range <= 2).length;
   assert.ok(tanks <= 1, top.map((r) => r.brawler.name).join(', '));
 });
+
+test('no ranking shows a reason that rounds to zero points', () => {
+  for (const id of ['bounty-open', 'gemGrab-mixed', 'brawlBall-closed']) {
+    const c = { mode: MAP_BY_ID.get(id).mode, map: MAP_BY_ID.get(id) };
+    for (const r of [...scoreBan({ ctx: c, pool: BRAWLERS }), ...scorePick({ ctx: c, allies: [], enemies: [], pool: BRAWLERS, enemyPicksLeft: 3 })]) {
+      for (const x of r.reasons) assert.ok(x.rule === 'neutral' || Math.abs(x.pts) >= 0.05, `${r.brawler.name}: ${x.pts} ${x.text}`);
+    }
+  }
+});
+
+test('real data: ban suggestions follow the map, like pick suggestions do', () => {
+  const open = { mode: 'bounty', map: MAP_BY_ID.get('bounty-open') };
+  const top = scoreBan({ ctx: open, pool: BRAWLERS }).slice(0, 10);
+  const mean = top.reduce((s, r) => s + r.brawler.range, 0) / top.length;
+  assert.ok(mean >= 4, `mean range ${mean}: ${top.map((r) => r.brawler.name).join(', ')}`);
+  const heist = { mode: 'heist', map: MAP_BY_ID.get('heist-mixed') };
+  const safe = scoreBan({ ctx: heist, pool: BRAWLERS }).slice(0, 5).filter((r) => r.brawler.tags.includes('safe')).length;
+  assert.ok(safe >= 3, 'heist bans should be safe-damage brawlers');
+});

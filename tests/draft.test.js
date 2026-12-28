@@ -109,3 +109,27 @@ test('actions never mutate the draft they are given', () => {
   assert.deepEqual(d.bans, []);
   assert.deepEqual(p.us, ['b']);
 });
+
+test('enter bans during bans and picks during picks', async () => {
+  const { enter } = await import('../src/draft.js');
+  const d = enter(fresh(), 'a');
+  assert.deepEqual([d.phase, d.bans], ['bans', ['a']]);
+  const p = enter(startPicks(d), 'b');
+  assert.deepEqual(p.us, ['b']);
+  assert.equal(enter(p, 'b'), p);
+});
+
+test('the sixth ban entered starts the picks, so the next tap is a pick', async () => {
+  const { enter } = await import('../src/draft.js');
+  const d = ['a', 'b', 'c', 'd', 'e', 'f'].reduce(enter, fresh());
+  assert.deepEqual([d.phase, d.bans.length, turn(d)], ['picks', 6, 'us']);
+  assert.deepEqual(enter(d, 'g').us, ['g']);
+});
+
+test('undo after the sixth ban takes back that ban, not just the automatic start', async () => {
+  const { enter } = await import('../src/draft.js');
+  const d = undo(['a', 'b', 'c', 'd', 'e', 'f'].reduce(enter, fresh()));
+  assert.deepEqual([d.phase, d.bans], ['bans', ['a', 'b', 'c', 'd', 'e']]);
+  const manual = undo(startPicks(['a', 'b'].reduce(enter, fresh())));
+  assert.deepEqual([manual.phase, manual.bans], ['bans', ['a', 'b']]);
+});

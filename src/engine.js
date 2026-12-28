@@ -12,6 +12,7 @@ const MOBILITY = ['dash', 'fast', 'invis'];
 
 // Un duel, même à sens unique, ne pèse jamais plus que cela dans un classement.
 const DUEL_CAP = 3;
+const DOMINANCE_CAP = 1;
 
 // ——— Duels ————————————————————————————————————————————————————————————
 // Chaque règle dit pourquoi `a` prend l'avantage sur `b`.
@@ -276,10 +277,13 @@ export function exposure(b, pool, ctx) {
   return { score: Math.max(0, -mean), counters: worst.filter((w) => w.s < 0).map((w) => w.o) };
 }
 
+// En dessous, une raison s'afficherait « 0,0 » : elle ne dit rien.
+const SHOWN = 0.05;
+
 const NEUTRAL = { pts: 0, rule: 'neutral', text: 'Ni atout ni défaut marqué ici' };
 
 function finish(brawler, reasons) {
-  const kept = reasons.filter((r) => r.pts !== 0).sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
+  const kept = reasons.filter((r) => Math.abs(r.pts) >= SHOWN).sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
   return { brawler, score: sum(kept), reasons: kept.length ? kept : [NEUTRAL] };
 }
 
@@ -317,11 +321,12 @@ export function scoreBan({ ctx, pool }) {
     const reasons = [...fit(b, ctx).reasons];
     if (others.length) {
       const mean = others.reduce((s, o) => s + matchup(b, o, ctx).score, 0) / others.length;
-      if (mean > 0) reasons.push({ pts: 3 * mean, rule: 'dominance', text: 'Prend le dessus sur la plupart des brawlers restants' });
-      else if (mean < 0) reasons.push({ pts: 3 * mean, rule: 'dominance', text: 'Dominé par la plupart des brawlers restants' });
+      // Plafonné : la carte et le mode doivent rester le premier critère d'un ban.
+      const dom = Math.max(-DOMINANCE_CAP, Math.min(DOMINANCE_CAP, 3 * mean));
+      reasons.push({ pts: dom, rule: 'dominance', text: dom > 0 ? 'Gagne plus de duels qu’il n’en perd parmi les brawlers restants' : 'Perd plus de duels qu’il n’en gagne parmi les brawlers restants' });
       const e = exposure(b, others, ctx);
       if (e.score > 0) reasons.push({ pts: -0.5 * e.score, rule: 'exposure', text: `Se contre avec ${names(e.counters)}` });
-      else reasons.push({ pts: 1, rule: 'exposure', text: 'Aucun vrai contre disponible' });
+      else reasons.push({ pts: 0.5, rule: 'exposure', text: 'Aucun vrai contre disponible' });
     }
     return finish(b, reasons);
   }).sort(byScore);

@@ -13,6 +13,9 @@ export const isPlaceholder = (id) => PLACEHOLDER.test(id);
 /** Les identifiants de vrais brawlers : seuls ceux-là entrent dans les calculs. */
 export const onlyListed = (ids) => ids.filter((id) => !isPlaceholder(id));
 
+/** La draft à proposer en reprise : la plus récente qui contient au moins un geste. */
+export const keepPrevious = (previous, current) => (current && current.log.length > 0 ? current : previous);
+
 export function serialize(d) {
   return JSON.stringify({ mode: d.mode, mapId: d.mapId, firstPick: d.firstPick, log: d.log });
 }
@@ -23,11 +26,12 @@ const APPLY = {
   start: (d) => startPicks(d),
 };
 
-export function loadDraft(raw, { brawlerIds, mapIds }) {
+export function loadDraft(raw, { brawlerIds, mapIds, mapModes }) {
   let data;
   try { data = JSON.parse(raw); } catch { return null; }
   if (!data || typeof data !== 'object' || !Array.isArray(data.log)) return null;
   if (!mapIds.has(data.mapId) || !['us', 'them'].includes(data.firstPick)) return null;
+  if (mapModes && mapModes.get(data.mapId) !== data.mode) return null;
 
   let d = createDraft({ mode: data.mode, mapId: data.mapId, firstPick: data.firstPick });
   for (const action of data.log) {

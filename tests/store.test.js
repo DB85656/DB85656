@@ -51,3 +51,19 @@ test('onlyListed drops placeholders so no duel is invented against an unknown br
   assert.deepEqual(onlyListed([placeholderId(1)]), []);
   assert.deepEqual(onlyListed([]), []);
 });
+
+test('keepPrevious remembers a draft worth resuming and never replaces it with an empty one', async () => {
+  const { keepPrevious } = await import('../src/store.js');
+  const started = sample();
+  const empty = createDraft({ mode: 'gemGrab', mapId: 'gemGrab-mixed', firstPick: 'us' });
+  assert.equal(keepPrevious(null, started), started);
+  assert.equal(keepPrevious(started, empty), started);
+  assert.equal(keepPrevious(null, empty), null);
+  assert.equal(keepPrevious(started, null), started);
+});
+
+test('a saved draft whose mode does not match its map loads as no draft', () => {
+  const base = JSON.parse(serialize(sample()));
+  assert.equal(loadDraft(JSON.stringify({ ...base, mode: 'heist' }), { ...known, mapModes: new Map([['gemGrab-mixed', 'gemGrab']]) }), null);
+  assert.notEqual(loadDraft(JSON.stringify(base), { ...known, mapModes: new Map([['gemGrab-mixed', 'gemGrab']]) }), null);
+});

@@ -50,9 +50,22 @@ export function pick(d, id) {
   return append(d, { t: 'pick', id });
 }
 
+/**
+ * Le geste « je touche un brawler » : ban pendant les bans, pick ensuite.
+ * Le sixième ban lance les picks tout seul, pour que le geste suivant compte.
+ */
+export function enter(d, id) {
+  if (d.phase !== 'bans') return pick(d, id);
+  const next = ban(d, id);
+  return next.bans.length === MAX_BANS ? startPicks(next) : next;
+}
+
 export function undo(d) {
   if (d.log.length === 0) return d;
-  return replay(d, d.log.slice(0, -1));
+  const last = d.log[d.log.length - 1];
+  // Un lancement automatique des picks s'annule avec le ban qui l'a déclenché.
+  const steps = last.t === 'start' && d.bans.length === MAX_BANS ? 2 : 1;
+  return replay(d, d.log.slice(0, -steps));
 }
 
 /** Le camp qui doit choisir maintenant, ou null hors de la phase de picks. */

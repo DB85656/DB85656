@@ -4,7 +4,7 @@
 //   range  1 mêlée · 2 courte · 3 moyenne · 4 longue · 5 très longue
 //   dmg    1 faible … 5 énorme (dégâts à sa portée utile)
 //   tags   voir src/data/tags.js (gadgets, pouvoirs stars et hypercharge compris)
-//   check  true = fiche écrite de mémoire, à vérifier
+//   check  true = fiche écrite de mémoire ou d'après des guides, à vérifier en jeu
 //
 // b(nom, classe, hp, range, dmg, 'tags séparés par des espaces', note, check)
 
@@ -71,6 +71,7 @@ export const BRAWLERS = [
   b('Shade', S, 3, 2, 4, 'dash burst fast pierce', 'Étreinte qui touche à travers les murs. Super : traverse les murs.'),
   b('Meeple', C, 2, 4, 3, 'area', 'Dé à tête chercheuse. Super : zone où les alliés tirent à travers les murs.'),
   b('Trunk', T, 5, 1, 4, 'dash area fast', 'Frappe en tournant et sème des fourmis qui le renforcent. Super : charge.'),
+  b('Bolt', T, 5, 1, 4, 'fast dash wallbreak', 'Roule sur les ennemis : plus il va vite, plus il fait mal. Super : saut qui casse les murs mais lui fait perdre son élan.', true),
 
   // ——— Mythique
   b('Mortis', S, 3, 1, 3, 'dash selfheal fast pierce', 'Chaque attaque est un dash. Super : nuée de chauves-souris qui le soigne.'),
@@ -108,9 +109,16 @@ export const BRAWLERS = [
   b('Alli', S, 3, 1, 4, 'dash burst fast', 'Bondit sur sa proie, plus dangereuse contre les cibles blessées.'),
   b('Mina', D, 3, 3, 4, 'dash burst knockback', 'Enchaînements de capoeira qui la déplacent. Super : tornade qui projette.'),
   b('Ziggy', C, 2, 5, 3, 'lob area', 'Éclairs qui tombent où il vise, par-dessus les murs. Super : orage.'),
-  b('Gigi', S, 3, 1, 4, 'dash burst pierce', "Tourne sur elle-même en frappant autour. Super : disparaît et réapparaît plus loin.", true),
-  b('Glowbert', U, 3, 3, 2, 'heal area', "Rayon qui soigne les alliés et blesse les ennemis.", true),
-  b('Najia', C, 3, 3, 3, '', 'Fiche incomplète : capacités à renseigner.', true),
+  b('Gigi', S, 4, 1, 4, 'dash burst pierce', "Tourne sur elle-même en frappant autour, solide pour une assassin. Super chargé en frôlant les tirs : se téléporte près des ennemis.", true),
+  b('Glowbert', U, 3, 3, 2, 'heal area', "Rayon qui soigne les alliés et blesse les ennemis ; soigner charge son super.", true),
+  b('Najia', D, 3, 4, 3, 'pierce area escape', 'Jarre qui traverse et empoisonne. Super : trois serpents qui empoisonnent une zone. Gadget : se cache dans un vase qui repousse.', true),
+  b('Damian', T, 5, 1, 4, 'knockback dash area', 'Coups à charger qui repoussent. Super rechargé par les dégâts subis : bond puis arène de 5 s où les ennemis sont repoussés.', true),
+  b('Starr Nova', S, 3, 3, 4, 'pierce dash fast selfheal burst', 'Étincelles qui traversent. Super : dash puis forme héroïne, rapide, à l’épée large qui la soigne.', true),
+  b('Wendy', U, 3, 4, 2, 'shield escape slow', "Sèche-cheveux à longue portée qui recharge son bouclier, marche sur l'eau. Super : générateur qui absorbe 75 % des dégâts de l'équipe.", true),
+  b('Cosmo', C, 3, 4, 3, 'stun', 'Trois planètes en orbite, plus fortes de loin. Super : attire un ennemi et le désigne à toute l’équipe.', true),
+  b('Vince', D, 3, 4, 4, 'summon area', 'Lance des tasses de café. Ses chenilles deviennent des papillons qui renforcent son super.', true),
+  b('Rey', M, 2, 5, 4, 'burst', 'Garder un ennemi en vue fait monter une marque et ses dégâts. Super : tire sur tous les ennemis en vue. Lié à Ruby : ils se soignent.', true),
+  b('Ruby', D, 3, 4, 4, 'area stun burst', 'Deux cartes en huit, bonus si les deux touchent. Super : zone où les ennemis sont cloués au sol 4 s. Liée à Rey.', true),
 
   // ——— Légendaire et au-delà
   b('Spike', D, 2, 4, 4, 'slow area spread burst', 'Cactus qui éclate en épines. Super : zone qui ralentit et blesse.'),
@@ -126,8 +134,10 @@ export const BRAWLERS = [
   b('Draco', T, 5, 2, 4, 'pierce shield fast', 'Lance plus forte à la pointe. Super : dragon qui crache du feu, plus rapide et résistant.'),
   b('Kenji', S, 3, 1, 4, 'dash selfheal burst pierce', 'Alterne dash et large coup de sabre, se soigne en touchant. Super : entailles à distance.'),
   b('Kaze', S, 3, 2, 4, 'dash burst fast area', 'Deux formes, geisha et ninja, chacune avec son attaque et son super.'),
-  b('Pierce', M, 2, 5, 4, 'burst pierce', 'Tireur à très longue portée ; ramasse ses douilles pour renforcer ses tirs.', true),
-  b('Sirius', C, 3, 3, 3, '', 'Fiche incomplète : capacités à renseigner.', true),
+  b('Pierce', M, 2, 5, 4, 'burst pierce', 'Tireur à très longue portée. Super : marque une zone, puis tire un coup perçant sur chaque brawler touché.', true),
+  b('Sirius', C, 3, 4, 3, 'summon lob area', 'Deux projectiles, dont une bombe lancée. Toutes les 4 touches il capture une ombre du brawler touché ; son super les invoque.', true),
+  b('Nori', S, 3, 2, 4, 'dash burst stun selfheal', 'Canne à pêche : entaille de près, ou lancer chargé qui le tire vers un mur ou un ennemi. Super nourri par ses poissons. Gadget : filet qui enracine.', true),
+  b('Thunder Frogs', A, 2, 4, 4, 'lob area dash selfheal', 'Lance deux grenouilles : un triangle électrique entre les trois. Super : fusionnent et font trois bonds.', true),
 ];
 
 export const BY_ID = new Map(BRAWLERS.map((x) => [x.id, x]));

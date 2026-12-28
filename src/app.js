@@ -4,14 +4,22 @@ import { BRAWLERS, BY_ID } from './data/brawlers.js';
 import { TAGS } from './data/tags.js';
 import { MODES, MAPS, MAP_BY_ID } from './data/maps.js';
 import {
-  createDraft, ban, startPicks, pick, undo, turn, taken, picksLeft, MAX_BANS,
+  createDraft, enter, startPicks, undo, turn, taken, picksLeft, MAX_BANS,
 } from './draft.js';
 import { scorePick, scoreBan, teamGaps, matchup } from './engine.js';
-import { serialize, loadDraft, placeholderId, onlyListed } from './store.js';
+import { serialize, loadDraft, placeholderId, onlyListed, keepPrevious } from './store.js';
+import { filterByName } from './search.js';
 
 const STORAGE_KEY = 'aide-draft:v1';
 const PAGE = 8;
-const KNOWN = { brawlerIds: new Set(BY_ID.keys()), mapIds: new Set(MAP_BY_ID.keys()) };
+// Un second appui dans ce délai est un double appui, pas un nouveau choix.
+const DOUBLE_TAP_MS = 300;
+const KNOWN = {
+  brawlerIds: new Set(BY_ID.keys()),
+  mapIds: new Set(MAP_BY_ID.keys()),
+  mapModes: new Map(MAPS.map((m) => [m.id, m.mode])),
+};
+const ALPHABETICAL = [...BRAWLERS].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
 const MODE_BY_ID = new Map(MODES.map((m) => [m.id, m]));
 const SIDE_NAME = { us: 'Nous', them: 'Eux' };
 
@@ -23,11 +31,11 @@ const state = {
   open: new Set(),
   limit: PAGE,
   landed: null,
+  lastCommit: 0,
 };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fold = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const fmt = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1).replace('.', ',')}`;
 
 /** Fiche d'un brawler, ou fiche neutre pour un brawler absent de la liste. */
@@ -254,17 +262,27 @@ function renderVerdict(d) {
     ${duels}`;
 }
 
-function renderGrid(d) {
-  const q = fold(state.query.trim());
+const OTHER_TILE = '<button type="button" class="tile other" data-act="other">Un brawler absent de la liste</button>';
+
+function tiles(d, list, src) {
   const mark = new Map([...d.bans.map((id) => [id, 'banned']), ...d.us.map((id) => [id, 'us']), ...d.them.map((id) => [id, 'them'])]);
-  const locked = d.phase === 'done';
-  const list = [...BRAWLERS].sort((a, b) => a.name.localeCompare(b.name, 'fr')).filter((b) => !q || fold(b.name).includes(q));
-  const tiles = list.map((b) => {
+  return list.map((b) => {
     const m = mark.get(b.id);
-    return `<button type="button" class="tile ${m ?? ''}" data-act="take" data-id="${b.id}" ${m || locked ? 'disabled' : ''}>${esc(b.name)}</button>`;
-  });
-  if (!locked) tiles.push('<button type="button" class="tile other" data-act="other">Un brawler absent de la liste</button>');
-  $('grille').innerHTML = (list.length ? '' : '<p class="empty">Aucun brawler ne porte ce nom.</p>') + tiles.join('');
+    return `<button type="button" class="tile ${m ?? ''}" data-act="take" data-src="${src}" data-id="${b.id}" ${m ? 'disabled' : ''}>${esc(b.name)}</button>`;
+  }).join('');
+}
+
+/** Résultats de la recherche, juste sous le tour en cours : la saisie la plus rapide. */
+function renderResults(d) {
+  const box = $('resultats');
+  box.hidden = !state.query.trim();
+  if (box.hidden) return;
+  const found = filterByName(ALPHABETICAL, state.query);
+  box.innerHTML = (found.length ? tiles(d, found, 'search') : '<p class="empty">Aucun brawler ne porte ce nom.</p>') + OTHER_TILE;
+}
+
+function renderGrid(d) {
+  $('grille').innerHTML = tiles(d, ALPHABETICAL, 'grid') + OTHER_TILE;
 }
 
 function render() {
@@ -279,6 +297,8 @@ function render() {
   renderGaps(d);
   renderVerdict(d);
   $('tous').hidden = d.phase === 'done';
+  $('saisie').hidden = d.phase === 'done';
+  renderResults(d);
   renderGrid(d);
   $('nouvelle').classList.toggle('cta', d.phase === 'done');
   $('nouvelle').classList.toggle('ghost', d.phase !== 'done');
@@ -286,9 +306,10 @@ function render() {
 
 // ——— Gestes ————————————————————————————————————————————————————————————
 
-function commit(next) {
+function commit(next, { keepScroll = false } = {}) {
   if (next === state.draft) return;
   const before = state.draft;
+  state.lastCommit = performance.now();
   state.draft = next;
   state.open.clear();
   state.limit = PAGE;
@@ -298,12 +319,16 @@ function commit(next) {
   state.landed = grew && grew.t === 'pick' ? grew.id : null;
   save();
   render();
-  window.scrollTo(0, 0);
+  if (!keepScroll) window.scrollTo(0, 0);
 }
 
-function take(id) {
+function take(id, el) {
   const d = state.draft;
-  commit(d.phase === 'bans' ? ban(d, id) : pick(d, id));
+  const src = el?.dataset.src;
+  // Plusieurs bans d'affilée depuis la grille : on reste où l'on est.
+  commit(enter(d, id), { keepScroll: src === 'grid' && d.phase === 'bans' && d.bans.length < MAX_BANS - 1 });
+  // Depuis la recherche, le clavier reste ouvert pour la saisie suivante.
+  if (src === 'search' && state.draft.phase !== 'done') $('recherche').focus();
 }
 
 function nextPlaceholder(d) {
@@ -317,24 +342,28 @@ const ACTIONS = {
   map: (id) => { state.setup = { ...state.setup, mapId: id }; save(); render(); },
   first: (id) => { state.setup = { ...state.setup, firstPick: id }; save(); render(); },
   take,
-  other: () => take(nextPlaceholder(state.draft)),
+  other: (_, el) => take(nextPlaceholder(state.draft), el),
   start: () => commit(startPicks(state.draft)),
   undo: () => commit(undo(state.draft)),
   info: (id) => { if (!state.open.delete(id)) state.open.add(id); render(); },
 };
+
+const CHANGES_DRAFT = new Set(['take', 'other', 'start', 'undo']);
 
 function start(data) {
   restore(data);
   document.addEventListener('click', (event) => {
     const el = event.target.closest('[data-act]');
     if (!el || el.disabled) return;
-    ACTIONS[el.dataset.act]?.(el.dataset.id);
+    const act = el.dataset.act;
+    if (CHANGES_DRAFT.has(act) && performance.now() - state.lastCommit < DOUBLE_TAP_MS) return;
+    ACTIONS[act]?.(el.dataset.id, el);
   });
   $('commencer').addEventListener('click', () => commit(createDraft(state.setup)));
-  $('nouvelle').addEventListener('click', () => { state.previous = state.draft; commit(null); });
+  $('nouvelle').addEventListener('click', () => { state.previous = keepPrevious(state.previous, state.draft); commit(null); });
   $('reprendre').addEventListener('click', () => commit(state.previous));
   $('voir-plus').addEventListener('click', () => { state.limit += 12; render(); });
-  $('recherche').addEventListener('input', (event) => { state.query = event.target.value; renderGrid(state.draft); });
+  $('recherche').addEventListener('input', (event) => { state.query = event.target.value; renderResults(state.draft); });
   render();
 }
 

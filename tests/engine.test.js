@@ -338,3 +338,25 @@ test('real data: ban suggestions follow the map, like pick suggestions do', () =
   const safe = scoreBan({ ctx: heist, pool: BRAWLERS }).slice(0, 5).filter((r) => r.brawler.tags.includes('safe')).length;
   assert.ok(safe >= 3, 'heist bans should be safe-damage brawlers');
 });
+
+test('reason texts never assume a brawler is male', () => {
+  const gendered = /\b(le|la) (tient|fait|harcèle|révèle|soigne)\b|pour lui\b|quand il\b/;
+  const c = { mode: 'gemGrab', map: MAP_BY_ID.get('gemGrab-mixed') };
+  for (const a of BRAWLERS) {
+    for (const b of BRAWLERS) for (const r of matchup(a, b, c).reasons) assert.doesNotMatch(r.text, gendered);
+    for (const r of synergy(a, BRAWLERS.slice(0, 30), c)) assert.doesNotMatch(r.text, gendered);
+  }
+});
+
+test('reason texts elide "de" before a vowel, as French does', () => {
+  const edgar = mk({ name: 'Edgar', range: 1 }), tick = mk({ name: 'Tick', range: 1 });
+  const text = (b) => threat(mk({ tags: 'stun' }), b, ctx()).find((r) => r.rule === 'peel').text;
+  assert.equal(text(edgar), "Stoppe les approches d'Edgar");
+  assert.equal(text(tick), 'Stoppe les approches de Tick');
+  assert.match(text(mk({ name: '8-Bit', range: 1 })), /de 8-Bit$/);
+});
+
+test('a filled gap reads as a sentence', () => {
+  const gaps = teamGaps([mk({ dmg: 2 })], [], ctx());
+  assert.equal(gaps.find((g) => g.id === 'damage').text, 'trop peu de dégâts');
+});

@@ -136,6 +136,7 @@ h1 { font: 800 56px/0.9 var(--font-display); text-transform: uppercase; letter-s
 .bans s { text-decoration-thickness: 1.5px; }
 
 /* ——— Tour en cours ——— */
+.turn:focus { outline: none; }
 .turn { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .turn-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .turn-who { font: 800 34px/0.95 var(--font-display); text-transform: uppercase; letter-spacing: .02em; }

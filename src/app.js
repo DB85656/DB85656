@@ -213,14 +213,14 @@ function renderRanking(d, ranked) {
     return `
       <li class="row">
         <div class="row-head">
-          <button type="button" class="row-main" data-act="take" data-id="${b.id}" aria-label="${verb} ${esc(b.name)}">
-            <span class="rank">${i + 1}</span>
+          <button type="button" class="row-main" data-act="take" data-src="rank" data-id="${b.id}">
+            <span class="rank"><span class="visually-hidden">${verb} le numéro </span>${i + 1}</span>
             <span class="who"><span class="name">${esc(b.name)}</span><span class="cls">${esc(b.cls)}</span>${b.check ? '<span class="flag">à vérifier</span>' : ''}</span>
             <span class="score">${fmt(r.score)}</span>
             <span class="bar"><i style="width:${Math.max(0, Math.min(100, (r.score / best) * 100)).toFixed(0)}%"></i></span>
             ${open ? '' : `<span class="reasons">${r.reasons.slice(0, 3).map(reasonLine).join('')}</span>`}
           </button>
-          <button type="button" class="row-info" data-act="info" data-id="${b.id}" aria-expanded="${open}">Fiche</button>
+          <button type="button" class="row-info" data-act="info" data-id="${b.id}" aria-expanded="${open}">Fiche<span class="visually-hidden"> de ${esc(b.name)}</span></button>
         </div>
         ${open ? detail(r) : ''}
       </li>`;
@@ -320,6 +320,8 @@ function commit(next, { keepScroll = false } = {}) {
   save();
   render();
   if (!keepScroll) window.scrollTo(0, 0);
+  // Le rendu remplace les boutons : on rend le focus à l'annonce du tour.
+  if (next && document.activeElement === document.body) $('tour').focus({ preventScroll: true });
 }
 
 function take(id, el) {
@@ -345,7 +347,11 @@ const ACTIONS = {
   other: (_, el) => take(nextPlaceholder(state.draft), el),
   start: () => commit(startPicks(state.draft)),
   undo: () => commit(undo(state.draft)),
-  info: (id) => { if (!state.open.delete(id)) state.open.add(id); render(); },
+  info: (id) => {
+    if (!state.open.delete(id)) state.open.add(id);
+    render();
+    document.querySelector(`.row-info[data-id="${id}"]`)?.focus();
+  },
 };
 
 const CHANGES_DRAFT = new Set(['take', 'other', 'start', 'undo']);
@@ -358,6 +364,17 @@ function start(data) {
     const act = el.dataset.act;
     if (CHANGES_DRAFT.has(act) && performance.now() - state.lastCommit < DOUBLE_TAP_MS) return;
     ACTIONS[act]?.(el.dataset.id, el);
+  });
+  // Groupes de choix : les flèches passent au choix voisin, comme des boutons radio.
+  document.addEventListener('keydown', (event) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    const group = event.target.closest?.('[role="radiogroup"]');
+    if (!step || !group) return;
+    const radios = [...group.querySelectorAll('[role="radio"]')];
+    const target = radios[(radios.indexOf(event.target) + step + radios.length) % radios.length];
+    event.preventDefault();
+    ACTIONS[target.dataset.act](target.dataset.id);
+    document.querySelector(`#${group.id} [data-id="${target.dataset.id}"]`)?.focus();
   });
   $('commencer').addEventListener('click', () => commit(createDraft(state.setup)));
   $('nouvelle').addEventListener('click', () => { state.previous = keepPrevious(state.previous, state.draft); commit(null); });

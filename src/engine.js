@@ -6,6 +6,8 @@ const has = (b, ...tags) => tags.some((t) => b.tags.includes(t));
 const sum = (reasons) => reasons.reduce((s, r) => s + r.pts, 0);
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const isTank = (b) => b.hp >= 4 && b.range <= 2;
+// « de Tick », mais « d'Edgar ».
+const de = (name) => (/^[aeiouàâéèêîôû]/i.test(name) ? `d'${name}` : `de ${name}`);
 
 const CONTROL = ['stun', 'knockback', 'slow'];
 const MOBILITY = ['dash', 'fast', 'invis'];
@@ -29,7 +31,7 @@ const DUEL_RULES = [
       return has(b, ...MOBILITY) ? base / 2 : base;
     },
     act: (y) => `tient ${y} à distance`,
-    suffer: (x) => `${x} le tient à distance`,
+    suffer: (x) => `Ne peut pas atteindre ${x}, qui tire de plus loin`,
   },
   {
     rule: 'dive',
@@ -49,7 +51,7 @@ const DUEL_RULES = [
       return 1 + 0.5 * map.walls;
     },
     act: (y) => `harcèle ${y} par-dessus les murs sans risque`,
-    suffer: (x) => `${x} le harcèle par-dessus les murs`,
+    suffer: (x) => `Sans réponse aux tirs ${de(x)} par-dessus les murs`,
   },
   {
     rule: 'tankbuster',
@@ -59,7 +61,7 @@ const DUEL_RULES = [
       return a.dmg >= 5 ? 1.5 : 0;
     },
     act: (y) => `fait fondre ${y}`,
-    suffer: (x) => `${x} le fait fondre`,
+    suffer: (x) => `Fond sous les dégâts ${de(x)}`,
   },
   {
     rule: 'tanky',
@@ -71,31 +73,31 @@ const DUEL_RULES = [
       return 1.5;
     },
     act: (y) => `trop solide pour ${y}`,
-    suffer: (x) => `${x} est trop solide pour lui`,
+    suffer: (x) => `Pas assez de dégâts pour arrêter ${x}`,
   },
   {
     rule: 'peel',
     pts: (a, b) => (has(a, ...CONTROL) && b.range <= 2 ? 1.5 : 0),
-    act: (y) => `stoppe les approches de ${y}`,
+    act: (y) => `stoppe les approches ${de(y)}`,
     suffer: (x) => `${x} stoppe ses approches`,
   },
   {
     rule: 'summons',
     pts: (a, b) => (has(a, 'pierce', 'area') && has(b, 'summon') ? 1 : 0),
-    act: (y) => `nettoie les invocations de ${y}`,
+    act: (y) => `nettoie les invocations ${de(y)}`,
     suffer: (x) => `${x} nettoie ses invocations`,
   },
   {
     rule: 'antiheal',
     pts: (a, b) => (has(a, 'antiheal') && has(b, 'heal', 'selfheal') ? 1 : 0),
-    act: (y) => `coupe les soins de ${y}`,
+    act: (y) => `coupe les soins ${de(y)}`,
     suffer: (x) => `${x} coupe ses soins`,
   },
   {
     rule: 'reveal',
     pts: (a, b) => (has(a, 'reveal') && has(b, 'invis') ? 1.5 : 0),
-    act: (y) => `révèle ${y} quand il se cache`,
-    suffer: (x) => `${x} le révèle`,
+    act: (y) => `révèle la position ${de(y)}`,
+    suffer: (x) => `${x} révèle sa position`,
   },
   {
     rule: 'cover',
@@ -226,7 +228,7 @@ export function synergy(b, allies, ctx) {
       out.push({ pts: -1, rule: 'syn-dup', text: `Déjà un ${mine} dans l'équipe : ${ally.name}` });
     }
     if ((has(b, 'heal') && isTank(ally)) || (isTank(b) && has(ally, 'heal'))) {
-      out.push({ pts: 1, rule: 'syn-heal', text: has(b, 'heal') ? `Soigne ${ally.name} en première ligne` : `${ally.name} le soigne en première ligne` });
+      out.push({ pts: 1, rule: 'syn-heal', text: has(b, 'heal') ? `Soigne ${ally.name} en première ligne` : `Reçoit les soins ${de(ally.name)} en première ligne` });
     }
     if ((has(b, 'wallbreak') && has(ally, 'lob')) || (has(b, 'lob') && has(ally, 'wallbreak'))) {
       out.push({ pts: -0.5, rule: 'syn-walls', text: has(b, 'wallbreak') ? `Casse les abris de ${ally.name}` : `${ally.name} casse ses abris` });
@@ -249,7 +251,7 @@ export function teamGaps(allies, enemies, ctx) {
 
   add('frontline', 1.5, 'pas de première ligne', (b) => b.hp >= 4, mode !== 'bounty' && map.open < 2);
   add('range', 1.5, 'pas de longue portée', (b) => b.range >= 4, map.open > 0);
-  add('damage', 1, 'manque de dégâts', (b) => b.dmg >= 4);
+  add('damage', 1, 'trop peu de dégâts', (b) => b.dmg >= 4);
   add('antitank', 1.5, "rien pour arrêter leur tank",
     (b) => has(b, 'tankbuster', ...CONTROL) || b.dmg >= 5, enemies.some(isTank));
   add('antilob', 1.5, "personne pour atteindre leur lanceur",

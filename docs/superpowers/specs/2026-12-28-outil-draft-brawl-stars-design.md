@@ -1,0 +1,63 @@
+# Outil de draft Brawl Stars — conception
+
+## Intention
+
+Aider à choisir ses brawlers **en direct pendant la draft classée**, en
+raisonnant sur ce que chaque brawler sait faire (attaque, super, gadgets,
+pouvoirs stars, hypercharge) plutôt que sur des taux de victoire. La draft
+est traitée comme un jeu de logique : des faits sur les brawlers, des règles
+qui en déduisent les contres.
+
+## Objectifs
+
+- Utilisable d'une main sur téléphone, quelques secondes par choix.
+- À chaque tour, un classement des brawlers restants avec les raisons en clair.
+- Suggestions de bans avec les mêmes règles.
+- Signaler les manques de l'équipe (pas de tank, pas de casse-murs…).
+- Fiches brawlers dans un fichier simple à corriger à la main.
+
+## Hors périmètre
+
+- Pas de taux de victoire, pas d'appel à un service externe, pas de compte.
+- Pas d'images ni d'éléments graphiques du jeu : noms et texte uniquement.
+- Pas de simulation de combat chiffrée : des règles qualitatives.
+
+## À éviter absolument
+
+- Une saisie lente (recherche obligatoire, plusieurs écrans) : inutilisable en direct.
+- Un score sans explication : l'intérêt est de comprendre le pourquoi.
+
+## Déroulé
+
+1. Choisir le mode et la carte, indiquer quelle équipe pick en premier.
+2. Bans : 3 par équipe, saisis dans n'importe quel ordre.
+3. Picks dans l'ordre 1-2-2-1 ; l'outil sait à qui c'est le tour.
+4. À tout moment : annuler le dernier geste, recommencer.
+
+## Approches considérées
+
+- **Règles sur des faits (retenue).** Chaque brawler est une fiche de faits ;
+  les contres, synergies et adéquations carte/mode sont calculés par des règles
+  générales. Explicable, cohérent avec la demande, facile à corriger.
+- **Table de contres écrite à la main.** Plus rapide à faire, mais ~100×100
+  paires à maintenir et aucune logique : contraire à la demande.
+- **Statistiques de victoires.** Demande un service externe et n'explique rien.
+
+## Comment c'est fait (mes choix)
+
+- Site statique, sans dépendance ni étape de build : `index.html`, CSS, modules JS.
+- `src/data/brawlers.js` : une fiche par brawler (PV, portée, type d'attaque,
+  étiquettes de capacités).
+- `src/data/maps.js` : modes et cartes décrits par des traits (ouverture, murs,
+  buissons, eau) ; les modes ont leurs besoins.
+- `src/engine.js` : fonctions pures — `matchup(a, b)`, `scorePick(état)`,
+  `scoreBan(état)`, `teamGaps(équipe)` — qui renvoient un score **et** la liste
+  des raisons. Testé avec `node --test`.
+- `src/draft.js` : état de la draft (tours, annulation), pur et testé.
+- `src/app.js` : affichage et gestes.
+
+## Limite connue
+
+Les fiches viennent de la connaissance du jeu jusqu'à mi-2026, complétée si
+possible par une vérification en ligne de la liste des brawlers. Les
+équilibrages récents sont à corriger dans `src/data/brawlers.js`.

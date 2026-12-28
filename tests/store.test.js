@@ -67,3 +67,12 @@ test('a saved draft whose mode does not match its map loads as no draft', () => 
   assert.equal(loadDraft(JSON.stringify({ ...base, mode: 'heist' }), { ...known, mapModes: new Map([['gemGrab-mixed', 'gemGrab']]) }), null);
   assert.notEqual(loadDraft(JSON.stringify(base), { ...known, mapModes: new Map([['gemGrab-mixed', 'gemGrab']]) }), null);
 });
+
+test('the list of brawlers I play survives a reload, without unknown or repeated names', async () => {
+  const { loadPool } = await import('../src/store.js');
+  const known = new Set(['shelly', 'colt', 'piper']);
+  assert.deepEqual(loadPool(JSON.stringify(['piper', 'shelly', 'piper', 'gone', 42]), known), ['piper', 'shelly']);
+  assert.deepEqual(loadPool('not json', known), []);
+  assert.deepEqual(loadPool(JSON.stringify({ a: 1 }), known), []);
+  assert.deepEqual(loadPool(null, known), []);
+});

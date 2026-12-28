@@ -1,0 +1,80 @@
+// Journal des drafts jouées : ce qui a été choisi, ce que l'outil annonçait,
+// le résultat du match et les conseils jugés faux. Il sert à vérifier les
+// règles sur de vraies parties, et s'exporte en texte lisible.
+
+export const MAX_ENTRIES = 60;
+// Au-delà de cet écart, le bilan des duels annonce un avantage.
+const LEAD = 1.5;
+
+/** Une ligne du journal pour la draft `d`, commencée à l'instant `at` (ms). */
+export function entry(d, { at, result = null, edge = null, wrong = [] }) {
+  return {
+    at, mode: d.mode, mapId: d.mapId, firstPick: d.firstPick,
+    bans: [...d.bans], us: [...d.us], them: [...d.them],
+    result, edge, wrong,
+  };
+}
+
+/** Ajoute la draft en tête du journal, ou met à jour sa ligne si elle y est déjà. */
+export function record(list, e) {
+  const known = list.some((x) => x.at === e.at);
+  const next = known ? list.map((x) => (x.at === e.at ? e : x)) : [e, ...list];
+  return next.slice(0, MAX_ENTRIES);
+}
+
+const ids = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+function valid(e, { mapIds }) {
+  return Boolean(e) && typeof e === 'object'
+    && Number.isFinite(e.at) && mapIds.has(e.mapId) && typeof e.mode === 'string'
+    && ['us', 'them'].includes(e.firstPick)
+    && ids(e.bans) && ids(e.us) && ids(e.them)
+    && [null, 'win', 'loss'].includes(e.result)
+    && (e.edge === null || Number.isFinite(e.edge))
+    && Array.isArray(e.wrong) && e.wrong.every((w) => w && typeof w.id === 'string' && ['ban', 'pick'].includes(w.kind));
+}
+
+/** Relit un journal sauvegardé ; ce qui est illisible est écarté. */
+export function loadHistory(raw, known) {
+  let data;
+  try { data = JSON.parse(raw); } catch { return []; }
+  return Array.isArray(data) ? data.filter((e) => valid(e, known)) : [];
+}
+
+/** Ce que l'outil annonçait, comparé à ce qui s'est passé. */
+export function summary(list) {
+  const tally = (keep) => {
+    const kept = list.filter((e) => e.result && e.edge !== null && keep(e.edge));
+    return { wins: kept.filter((e) => e.result === 'win').length, losses: kept.filter((e) => e.result === 'loss').length };
+  };
+  return {
+    drafts: list.length,
+    wins: list.filter((e) => e.result === 'win').length,
+    losses: list.filter((e) => e.result === 'loss').length,
+    ahead: tally((edge) => edge > LEAD),
+    behind: tally((edge) => edge < -LEAD),
+    flagged: list.reduce((s, e) => s + e.wrong.length, 0),
+  };
+}
+
+const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1).replace('.', ',')}`;
+const RESULT = { win: 'victoire', loss: 'défaite' };
+
+/** Le journal en texte, à copier. `names` traduit les identifiants : { name, map, mode }. */
+export function report(list, names) {
+  if (list.length === 0) return 'Aucune draft enregistrée.';
+  const s = summary(list);
+  const team = (v) => v.map(names.name).join(', ') || '—';
+  const lines = list.map((e, i) => [
+    `${i + 1}. ${new Date(e.at).toISOString().slice(0, 10)} · ${names.mode(e.mode)} · ${names.map(e.mapId)} · premier pick : ${e.firstPick === 'us' ? 'nous' : 'eux'}`,
+    `   Bans : ${team(e.bans)}`,
+    `   Nous : ${team(e.us)} — Eux : ${team(e.them)}`,
+    `   Bilan annoncé : ${e.edge === null ? 'non calculé' : signed(e.edge)} — Résultat : ${RESULT[e.result] ?? 'non noté'}`,
+    ...(e.wrong.length ? [`   Conseils jugés faux : ${e.wrong.map((w) => `${names.name(w.id)} (${w.kind})`).join(', ')}`] : []),
+  ].join('\n'));
+  return [
+    `Journal de l'aide à la draft — ${s.drafts} draft${s.drafts > 1 ? 's' : ''}, ${s.wins} victoire${s.wins > 1 ? 's' : ''}, ${s.losses} défaite${s.losses > 1 ? 's' : ''}`,
+    '',
+    ...lines,
+  ].join('\n');
+}

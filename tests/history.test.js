@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { entry, record, loadHistory, summary, report, MAX_ENTRIES } from '../src/history.js';
+import { createDraft, enter, startPicks } from '../src/draft.js';
+
+const draft = (ids = ['a', 'b', 'c', 'd', 'e', 'f']) => {
+  let d = createDraft({ mode: 'gemGrab', mapId: 'gemGrab-mixed', firstPick: 'us' });
+  d = enter(d, 'x');
+  d = startPicks(d);
+  for (const id of ids) d = enter(d, id);
+  return d;
+};
+const KNOWN = { mapIds: new Set(['gemGrab-mixed']) };
+const e = (at, extra = {}) => entry(draft(), { at, ...extra });
+
+test('an entry keeps what is needed to judge the advice later', () => {
+  const got = entry(draft(), { at: 1000, result: 'win', edge: 2.5, wrong: [{ id: 'a', kind: 'pick' }] });
+  assert.deepEqual(got, {
+    at: 1000, mode: 'gemGrab', mapId: 'gemGrab-mixed', firstPick: 'us',
+    bans: ['x'], us: ['a', 'd', 'e'], them: ['b', 'c', 'f'],
+    result: 'win', edge: 2.5, wrong: [{ id: 'a', kind: 'pick' }],
+  });
+});
+
+test('recording the same draft again updates it instead of adding a line', () => {
+  let list = record([], e(1));
+  list = record(list, e(2));
+  list = record(list, e(1, { result: 'loss' }));
+  assert.equal(list.length, 2);
+  assert.deepEqual(list.map((x) => x.at), [2, 1]);
+  assert.equal(list.find((x) => x.at === 1).result, 'loss');
+});
+
+test('the journal keeps the most recent drafts only', () => {
+  let list = [];
+  for (let i = 1; i <= MAX_ENTRIES + 5; i += 1) list = record(list, e(i));
+  assert.equal(list.length, MAX_ENTRIES);
+  assert.equal(list[0].at, MAX_ENTRIES + 5);
+  assert.equal(list.at(-1).at, 6);
+});
+
+test('a journal survives a reload and drops what it cannot read', () => {
+  const good = e(5, { result: 'win', edge: 1 });
+  const raw = JSON.stringify([good, { at: 'x' }, null, { ...good, at: 6, mapId: 'gone' }, { ...good, at: 7, result: 'draw' }, { ...good, at: 8, us: 'abc' }]);
+  assert.deepEqual(loadHistory(raw, KNOWN), [good]);
+  assert.deepEqual(loadHistory('garbage', KNOWN), []);
+  assert.deepEqual(loadHistory(JSON.stringify({}), KNOWN), []);
+  assert.deepEqual(loadHistory(null, KNOWN), []);
+});
+
+test('the summary compares what the tool announced with what happened', () => {
+  const list = [
+    e(1, { result: 'win', edge: 3 }), e(2, { result: 'loss', edge: 2 }), e(3, { result: 'win', edge: -4 }),
+    e(4, { result: 'win', edge: 0.5 }), e(5, { result: null, edge: 5 }), e(6, { result: 'loss', edge: null }),
+  ];
+  assert.deepEqual(summary(list), {
+    drafts: 6, wins: 3, losses: 2 + 0 + 0,
+    ahead: { wins: 1, losses: 1 }, behind: { wins: 1, losses: 0 }, flagged: 0,
+  });
+  assert.equal(summary([e(1, { wrong: [{ id: 'a', kind: 'ban' }, { id: 'b', kind: 'pick' }] })]).flagged, 2);
+});
+
+test('the report is plain text someone else can read, with names instead of ids', () => {
+  const names = { name: (id) => id.toUpperCase(), map: () => 'Carte mixte', mode: () => 'Razzia de gemmes' };
+  const text = report([e(Date.UTC(2026, 11, 28, 15), { result: 'loss', edge: 2.5, wrong: [{ id: 'a', kind: 'pick' }, { id: 'x', kind: 'ban' }] })], names);
+  assert.match(text, /1 draft/);
+  assert.match(text, /2026-12-28 · Razzia de gemmes · Carte mixte · premier pick : nous/);
+  assert.match(text, /Bans : X/);
+  assert.match(text, /Nous : A, D, E — Eux : B, C, F/);
+  assert.match(text, /Bilan annoncé : \+2,5 — Résultat : défaite/);
+  assert.match(text, /Conseils jugés faux : A \(pick\), X \(ban\)/);
+  assert.match(report([], names), /Aucune draft/);
+});

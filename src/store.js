@@ -44,3 +44,11 @@ export function loadDraft(raw, { brawlerIds, mapIds, mapModes }) {
   }
   return d;
 }
+
+/** Les brawlers que je joue : la liste sauvegardée, réduite aux brawlers qui existent encore. */
+export function loadPool(raw, brawlerIds) {
+  let data;
+  try { data = JSON.parse(raw); } catch { return []; }
+  if (!Array.isArray(data)) return [];
+  return [...new Set(data.filter((id) => brawlerIds.has(id)))];
+}

@@ -88,3 +88,21 @@ test('flagging an advice twice takes the flag back', async () => {
   assert.deepEqual(toggleWrong(once, 'a', 'pick'), [{ id: 'a', kind: 'ban' }, { id: 'a', kind: 'pick' }]);
   assert.deepEqual(toggleWrong(once, 'a', 'ban'), []);
 });
+
+test('a draft that no longer deserves its line is taken out of the journal', async () => {
+  const { forget } = await import('../src/history.js');
+  const list = record(record([], e(1)), e(2));
+  assert.deepEqual(forget(list, 1).map((x) => x.at), [2]);
+  assert.deepEqual(forget(list, 9), list);
+});
+
+test('the report dates a draft by the local day, not the UTC one', () => {
+  const names = { name: (id) => id, map: () => 'M', mode: () => 'Mode' };
+  const lateEvening = new Date(2026, 11, 28, 0, 30).getTime();
+  assert.match(report([e(lateEvening)], names), /1\. 2026-12-28 /);
+});
+
+test('a journal line with an impossible date is dropped instead of breaking the report', () => {
+  const raw = JSON.stringify([{ ...e(5), at: 9e15 }, e(6)]);
+  assert.deepEqual(loadHistory(raw, KNOWN).map((x) => x.at), [6]);
+});

@@ -29,6 +29,11 @@ const FOE_NEEDS = [
     why: (e) => `${e.name} se rend invisible`,
   },
   {
+    when: (b, e) => has(e, 'heal', 'selfheal'),
+    fx: { antiheal: 1.5 },
+    why: (e) => `${e.name} se soigne`,
+  },
+  {
     when: (b, e, ctx) => has(e, 'lob') && ctx.map.walls >= 1,
     fx: { wallbreak: 1.5, walls: 1, mobility: 0.5 },
     why: (e) => `${e.name} s'abrite derrière les murs`,
@@ -43,8 +48,9 @@ const SETTING_NEEDS = [
   { when: (ctx) => ctx.mode === 'hotZone', fx: { heal: 0.5, control: 0.5 }, why: 'aide à tenir la zone' },
 ];
 
-// Écart minimal pour conseiller une option plutôt que l'autre.
-const MARGIN = 0.5;
+// Écart minimal pour conseiller une option plutôt que l'autre : un petit plus
+// lié au mode ne suffit pas, il faut une vraie réponse à une menace.
+const MARGIN = 1;
 
 function choose(options = [], needs) {
   if (options.length === 0) return { options: [], pick: null, why: null };
@@ -54,7 +60,9 @@ function choose(options = [], needs) {
   });
   const ranked = [...scored].sort((x, y) => y.score - x.score);
   const lead = ranked[0].score - (ranked[1]?.score ?? 0);
-  const clear = ranked[0].score > 0 && lead >= MARGIN;
+  // Une option dont l'effet n'a pas été reconnu ne peut pas être écartée : on ne tranche pas.
+  const allRead = options.every((o) => o.fx.length > 0);
+  const clear = allRead && ranked[0].score > 0 && lead >= MARGIN;
   const main = clear ? ranked[0].hits.sort((x, y) => y.pts - x.pts)[0] : null;
   return {
     options: scored.map(({ name, fx, score }) => ({ name, fx, score })),

@@ -10,7 +10,8 @@ import {
 import { scorePick, scoreBan, teamGaps, verdict } from './engine.js';
 import { anticipate, bestPair, forecast } from './plan.js';
 import { loadout } from './loadout.js';
-import { entry, record, loadHistory, summary, report, notes, toggleWrong } from './history.js';
+import { entry, record, forget, loadHistory, summary, report, notes, toggleWrong } from './history.js';
+import { scopeFilter, lowerFirst } from './scope.js';
 import { serialize, loadDraft, loadPool, placeholderId, onlyListed, keepPrevious } from './store.js';
 import { filterByName } from './search.js';
 
@@ -33,9 +34,9 @@ const state = {
   previous: null,
   query: '',
   open: new Set(),
-  // Mes brawlers, et si le classement de nos picks s'y limite.
+  // Mes brawlers, et si le classement de nos picks s'y limite : 'auto', 'mine' ou 'all'.
   pool: new Set(),
-  mine: true,
+  scope: 'auto',
   // Notes de la draft en cours et de la précédente : début, résultat, conseils signalés.
   meta: null,
   previousMeta: null,
@@ -49,15 +50,15 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-// Minuscule en début de phrase, sauf si la phrase commence par un nom de brawler.
-const lower = (s) => (BRAWLERS.some((b) => s.startsWith(b.name)) ? s : s.charAt(0).toLowerCase() + s.slice(1));
+const BRAWLER_NAMES = BRAWLERS.map((b) => b.name);
+const lower = (s) => lowerFirst(s, BRAWLER_NAMES);
 const fmt = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1).replace('.', ',')}`;
 
 /** Fiche d'un brawler, ou fiche neutre pour un brawler absent de la liste. */
 function sheet(id) {
   if (BY_ID.has(id)) return BY_ID.get(id);
   const n = id.split('-')[1];
-  return { id, name: `Inconnu ${n}`, cls: 'Hors liste', hp: 3, range: 3, dmg: 3, tags: [], note: 'Brawler absent de la liste : il bloque sa place, mais aucun duel n’est calculé contre lui.', check: false };
+  return { id, name: n ? `Inconnu ${n}` : id, cls: 'Hors liste', hp: 3, range: 3, dmg: 3, tags: [], note: 'Brawler absent de la liste : il bloque sa place, mais aucun duel n’est calculé contre lui.', check: false };
 }
 
 // ——— Sauvegarde ————————————————————————————————————————————————————————
@@ -69,7 +70,7 @@ const snapshot = () => ({
   meta: state.meta,
   previousMeta: state.previousMeta,
   pool: JSON.stringify([...state.pool]),
-  mine: state.mine,
+  scope: state.scope,
   history: JSON.stringify(state.history),
 });
 
@@ -92,7 +93,8 @@ function restore(data) {
   state.meta = state.draft ? notes(saved.meta, Date.now()) : null;
   state.previousMeta = state.previous ? notes(saved.previousMeta, Date.now()) : null;
   state.pool = new Set(loadPool(saved.pool, KNOWN.brawlerIds));
-  state.mine = saved.mine !== false;
+  // Les sauvegardes d'avant notaient seulement « mes brawlers » ou « tous ».
+  state.scope = ['auto', 'mine', 'all'].includes(saved.scope) ? saved.scope : saved.mine === false ? 'all' : 'auto';
   state.history = loadHistory(saved.history, KNOWN);
 }
 
@@ -108,44 +110,54 @@ function pool(d) {
   return BRAWLERS.filter((b) => !used.has(b.id));
 }
 
-/** Le filtre « mes brawlers » pour nos picks ; il s'efface si aucun n'est disponible. */
-function mineFilter(free) {
-  const wanted = state.mine && state.pool.size > 0;
-  const any = wanted && free.some((b) => state.pool.has(b.id));
-  return { allow: any ? (b) => state.pool.has(b.id) : () => true, active: any, fallback: wanted && !any };
+/** Le filtre « mes brawlers » pour nos picks dans l'état `d`. */
+const mineFilter = (d, free) => scopeFilter({ scope: state.scope, mine: state.pool, us: d.us, free });
+
+/** Notre classement quand c'est à nous de choisir dans l'état `d`. */
+function ourRanking(d) {
+  const free = pool(d);
+  const may = mineFilter(d, free);
+  const theirLeft = picksLeft(d, 'them');
+  const args = { ctx: context(d.mapId), pool: free, allies: squad(d.us), enemies: squad(d.them) };
+  const base = scorePick({ ...args, enemyPicksLeft: theirLeft }).filter((e) => may.allow(e.brawler));
+  return { ranked: theirLeft > 0 ? anticipate({ ...args, ranked: base }) : base, may };
 }
 
-/** Tout ce que la page affiche pour l'état `d` : classement, duo, réponses prêtes. */
+/**
+ * Tout ce que la page affiche pour l'état `d` : classement, duo, réponses prêtes.
+ * Le duo et les réponses sont lus dans le classement de l'état suivant : ce
+ * que la page annonce est ce qu'elle montrera au geste d'après.
+ */
 function analyse(d) {
   const ctx = context(d.mapId);
   const free = pool(d);
-  if (d.phase === 'bans') return { ranked: scoreBan({ ctx, pool: free, firstPick: d.firstPick }) };
+  if (d.phase === 'bans') {
+    // Avec le premier pick, le brawler à garder est celui que notre classement mettra en tête.
+    const prize = d.firstPick === 'us' ? ourRanking(startPicks(d)).ranked[0]?.brawler.id ?? null : undefined;
+    return { ranked: scoreBan({ ctx, pool: free, firstPick: d.firstPick, prize }) };
+  }
   const side = turn(d);
   if (!side) return { ranked: [] };
-  const us = squad(d.us);
-  const them = squad(d.them);
-  const may = mineFilter(free);
 
   if (side === 'them') {
-    const ranked = scorePick({ ctx, pool: free, allies: them, enemies: us, enemyPicksLeft: picksLeft(d, 'us') });
-    const ready = picksLeft(d, 'us') > 0
-      ? forecast({ ctx, us, them, pool: free, likely: ranked.slice(0, 3), theirPicksAfter: picksLeft(d, 'them') - 1, allow: may.allow })
-      : [];
-    return { ranked, answers: new Map(ready.map((line) => [line.pick.brawler.id, line.answer])) };
+    const ranked = scorePick({ ctx, pool: free, allies: squad(d.them), enemies: squad(d.us), enemyPicksLeft: picksLeft(d, 'us') });
+    // Une réponse n'est prête que si notre tour suit aussitôt leur pick.
+    const ready = forecast({
+      likely: ranked.slice(0, 3),
+      rank: (b) => { const after = enter(d, b.id); return turn(after) === 'us' ? ourRanking(after).ranked : []; },
+    }).filter((line) => line.answer);
+    return { ranked, answers: new Map(ready.map((line) => [line.pick.brawler.id, line])), may: ready.length ? mineFilter(d, free) : null };
   }
 
-  const theirLeft = picksLeft(d, 'them');
-  const args = { ctx, pool: free, allies: us, enemies: them };
-  const base = scorePick({ ...args, enemyPicksLeft: theirLeft }).filter((e) => may.allow(e.brawler));
-  const ranked = theirLeft > 0 ? anticipate({ ...args, ranked: base }) : base;
-  const duo = streak(d) === 2 ? bestPair({ ...args, enemyPicksLeft: theirLeft, ranked, allow: may.allow }) : null;
-  return { ranked, duo, filtered: may.active, fallback: may.fallback };
+  const { ranked, may } = ourRanking(d);
+  const duo = streak(d) === 2 ? bestPair({ ranked, next: (b) => ourRanking(enter(d, b.id)).ranked }) : null;
+  return { ranked, duo, may };
 }
 
 // Le calcul ne change que si la draft, le filtre ou ma liste changent.
 let cached = { key: null, value: null };
 function analysis(d) {
-  const key = [d, state.mine, state.pool];
+  const key = [d, state.scope, state.pool];
   if (!cached.key || key.some((k, i) => k !== cached.key[i])) cached = { key, value: analyse(d) };
   return cached.value;
 }
@@ -155,9 +167,12 @@ const balance = (d) => verdict({ ctx: context(d.mapId), us: squad(d.us), them: s
 /** Tient le journal à jour : une draft y entre une fois terminée, ou dès qu'un conseil est signalé. */
 function journalise() {
   const d = state.draft;
-  if (!d || !state.meta || !(d.phase === 'done' || state.meta.wrong.length > 0)) return;
-  const edge = d.phase === 'done' ? Math.round(balance(d).total * 100) / 100 : null;
-  state.history = record(state.history, entry(d, { ...state.meta, edge }));
+  if (!d || !state.meta) return;
+  const done = d.phase === 'done';
+  // Un pick annulé ou un signalement retiré : la ligne n'a plus lieu d'être.
+  if (!done && state.meta.wrong.length === 0) { state.history = forget(state.history, state.meta.at); return; }
+  const edge = done ? Math.round(balance(d).total * 100) / 100 : null;
+  state.history = record(state.history, entry(d, { ...state.meta, result: done ? state.meta.result : null, edge }));
 }
 
 // ——— Réglages ——————————————————————————————————————————————————————————
@@ -299,22 +314,25 @@ function numbers(b) {
   const parts = [
     st.hp && `${num(st.hp)} PV`,
     st.range && `portée ${num(st.range)} cases`,
-    st.hit && (st.hits > 1 && st.hits <= 12 ? `attaque ${st.hits} × ${num(st.hit)}` : `attaque ${num(st.hit)}`),
+    st.hit && `attaque ${st.hits > 1 && st.hits <= 12 ? `${st.hits} × ` : ''}${st.hitMax ? `${num(Math.min(st.hit, st.hitMax))} à ${num(Math.max(st.hit, st.hitMax))}` : num(st.hit)}`,
     st.reload && `recharge ${num(st.reload)} s`,
   ].filter(Boolean);
   return `<p class="numbers">${parts.join(' · ')}</p>`;
 }
 
-/** Gadgets et pouvoirs stars, avec celui conseillé face à `foes` quand l'un répond mieux. */
-function kit(b, foes, ctx) {
+/**
+ * Gadgets et pouvoirs stars. Avec `advise` (un brawler que notre équipe peut
+ * prendre), celui qui répond le mieux à `foes` est conseillé.
+ */
+function kit(b, foes, ctx, advise) {
   const out = loadout(b, foes, ctx);
   if (!out) return '';
   const line = (label, choice) => (choice.options.length ? `
     <div class="kit-line">
       <dt>${label}</dt>
       <dd>
-        ${choice.options.map((o) => `<span class="opt ${o.name === choice.pick ? 'best' : ''}">${esc(o.name)}${o.fx.length ? `<small>${o.fx.map((f) => FX[f]).join(', ')}</small>` : ''}</span>`).join('')}
-        ${choice.pick ? `<em>Prends ${esc(choice.pick)} : ${esc(choice.why)}.</em>` : ''}
+        ${choice.options.map((o) => `<span class="opt ${advise && o.name === choice.pick ? 'best' : ''}">${esc(o.name)}${o.fx.length ? `<small>${o.fx.map((f) => FX[f]).join(', ')}</small>` : ''}</span>`).join('')}
+        ${advise && choice.pick ? `<em>Prends ${esc(choice.pick)} : ${esc(choice.why)}.</em>` : ''}
       </dd>
     </div>` : '');
   return `<dl class="kit">${line('Gadget', out.gadget)}${line('Pouvoir star', out.starPower)}</dl>`;
@@ -325,8 +343,8 @@ function detail(r, d) {
   const side = turn(d);
   const kind = d.phase === 'bans' ? 'ban' : 'pick';
   const flagged = state.meta?.wrong.some((w) => w.id === b.id && w.kind === kind);
-  // L'équipement se choisit contre leur équipe ; pour un ban ou un pick adverse, seuls la carte et le mode comptent.
-  const foes = side === 'us' ? squad(d.them) : [];
+  // L'équipement ne se conseille que pour un brawler que notre équipe peut prendre.
+  const ours = d.phase !== 'bans' && side === 'us';
   return `
     <div class="detail">
       <div class="reasons">${r.reasons.map(reasonLine).join('')}</div>
@@ -338,7 +356,7 @@ function detail(r, d) {
       </dl>
       ${numbers(b)}
       ${b.tags.length ? `<ul class="taglist">${b.tags.map((t) => `<li>${esc(TAGS[t])}</li>`).join('')}</ul>` : ''}
-      ${kit(b, foes, context(d.mapId))}
+      ${kit(b, ours ? squad(d.them) : [], context(d.mapId), ours)}
       ${side === 'them' ? '' : `<button type="button" class="flagbtn" data-act="flag" data-id="${b.id}" aria-pressed="${Boolean(flagged)}">${flagged ? 'Signalé comme faux · annuler' : 'Ce conseil me paraît faux'}</button>`}
     </div>`;
 }
@@ -350,14 +368,19 @@ const take2 = (e) => `
 
 function renderScope(d, info) {
   const box = $('portee');
-  box.hidden = !(turn(d) === 'us' && state.pool.size > 0);
+  const may = info.may;
+  box.hidden = !(may && d.phase === 'picks' && state.pool.size > 0);
   if (box.hidden) return;
+  const theirs = turn(d) === 'them';
+  const hint = may.fallback ? 'Aucun de tes brawlers n’est disponible : tous sont proposés.'
+    : may.relaxed ? 'Un de tes brawlers est déjà pris : les picks suivants sont proposés parmi tous.' : '';
   box.innerHTML = `
-    <div class="segmented small" id="choix-portee" role="radiogroup" aria-label="Brawlers proposés">
-      <button type="button" role="radio" aria-checked="${state.mine}" data-act="scope" data-id="mine">Mes brawlers</button>
-      <button type="button" role="radio" aria-checked="${!state.mine}" data-act="scope" data-id="all">Tous</button>
+    ${theirs ? '<p class="hint">Réponses proposées parmi :</p>' : ''}
+    <div class="segmented small" id="choix-portee" role="radiogroup" aria-label="${theirs ? 'Brawlers proposés en réponse' : 'Brawlers proposés'}">
+      <button type="button" role="radio" aria-checked="${may.wanted}" data-act="scope" data-id="mine">Mes brawlers</button>
+      <button type="button" role="radio" aria-checked="${!may.wanted}" data-act="scope" data-id="all">Tous</button>
     </div>
-    ${info.fallback ? '<p class="hint">Aucun de tes brawlers n’est disponible : tous sont proposés.</p>' : ''}`;
+    ${hint ? `<p class="hint">${hint}</p>` : ''}`;
 }
 
 function renderDuo(d, info) {
@@ -369,14 +392,14 @@ function renderDuo(d, info) {
   box.innerHTML = `
     <h2>Deux picks d’affilée : le meilleur duo</h2>
     <div class="duo-picks">${take2(first)}<span class="plus-sign" aria-hidden="true">+</span>${take2(second)}</div>
-    <p class="hint">${link ? `${esc(second.brawler.name)} : ${esc(lower(link.text))}. ` : ''}Touche l’un, puis l’autre.</p>`;
+    <p class="hint">${link ? `${esc(second.brawler.name)} ${esc(lower(link.text))}. ` : ''}Touche-les dans cet ordre.</p>`;
 }
 
 function renderRanking(d, info) {
   const ranked = info.ranked;
   const side = turn(d);
   const title = d.phase === 'bans' ? 'À bannir en priorité'
-    : side === 'us' ? (info.filtered ? 'Meilleurs choix parmi mes brawlers' : 'Meilleurs choix pour nous')
+    : side === 'us' ? (info.may.active ? 'Meilleurs choix parmi mes brawlers' : 'Meilleurs choix pour nous')
       : side === 'them' ? 'Ce qu’ils risquent de prendre' : '';
   $('titre-classement').textContent = title;
   $('titre-classement').parentElement.hidden = d.phase === 'done';
@@ -388,8 +411,7 @@ function renderRanking(d, info) {
   $('classement').innerHTML = shown.map((r, i) => {
     const b = r.brawler;
     const open = state.open.has(b.id);
-    const answer = info.answers?.get(b.id);
-    const because = answer?.reasons.find((x) => x.pts > 0);
+    const ready = info.answers?.get(b.id);
     return `
       <li class="row">
         <div class="row-head">
@@ -399,7 +421,7 @@ function renderRanking(d, info) {
             <span class="score">${fmt(r.score)}</span>
             <span class="bar"><i style="width:${Math.max(0, Math.min(100, (r.score / best) * 100)).toFixed(0)}%"></i></span>
             ${open ? '' : `<span class="reasons">${r.reasons.slice(0, 3).map(reasonLine).join('')}</span>`}
-            ${answer ? `<span class="answer"><b>S’ils le prennent, réponds ${esc(answer.brawler.name)}</b>${because ? ` — ${esc(lower(because.text))}` : ''}</span>` : ''}
+            ${ready ? `<span class="answer"><b>S’ils le prennent, réponds ${esc(ready.answer.brawler.name)}</b>${ready.why ? ` — ${esc(lower(ready.why))}` : ''}</span>` : ''}
           </button>
           <button type="button" class="row-info" data-act="info" data-id="${b.id}" aria-expanded="${open}">Fiche<span class="visually-hidden"> de ${esc(b.name)}</span></button>
         </div>
@@ -548,7 +570,7 @@ const ACTIONS = {
   other: (_, el) => take(nextPlaceholder(state.draft), el),
   start: () => commit(startPicks(state.draft)),
   undo: () => commit(undo(state.draft)),
-  scope: (id) => { state.mine = id === 'mine'; state.limit = PAGE; save(); render(); },
+  scope: (id) => { state.scope = id === 'mine' ? 'mine' : 'all'; state.limit = PAGE; save(); render(); },
   mine: (id) => {
     // Un nouvel ensemble : le calcul en cache voit que la liste a changé.
     const next = new Set(state.pool);
@@ -567,7 +589,8 @@ const ACTIONS = {
     document.querySelector(`.flagbtn[data-id="${id}"]`)?.focus();
   },
   result: (id) => {
-    state.meta = { ...state.meta, result: state.meta.result === id ? null : id };
+    // Un second appui ne retire pas le résultat : pour corriger, on touche l'autre.
+    state.meta = { ...state.meta, result: id };
     journalise();
     save();
     render();
@@ -619,6 +642,7 @@ function start(data) {
   });
   $('commencer').addEventListener('click', () => {
     state.meta = notes(null, Date.now());
+    state.scope = 'auto';
     commit(createDraft(state.setup));
   });
   $('nouvelle').addEventListener('click', () => {

@@ -29,6 +29,7 @@ export const TAGS = {
 export const FX = {
   mobility: 'mobilité',
   heal: 'soin',
+  antiheal: 'anti-soin',
   shield: 'protection',
   control: 'contrôle',
   vision: 'vision',

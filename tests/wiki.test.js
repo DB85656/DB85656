@@ -158,3 +158,66 @@ test('effects: slowing the enemy is control, not mobility', () => {
   assert.deepEqual(effects('Gains 20% extra movement speed near walls.'), ['mobility']);
   assert.deepEqual(effects('Gain 30% Movement Speed for 2.5 sec.'), ['mobility']);
 });
+
+test('leading reads a number written with a thousands comma', () => {
+  assert.equal(leading('1,160'), 1160);
+  assert.equal(leading('12,000 (max)'), 12000);
+  assert.equal(leading('1.5 seconds, then 2'), 1.5);
+});
+
+test('infobox ignores HTML comments, even with a pipe inside', () => {
+  const f = infobox('{{Brawler Infobox|Health = 3500\n<!-- Attack | notes -->|Attack = 900}}');
+  assert.equal(f.Health, '3500');
+  assert.equal(f.Attack, '900');
+});
+
+test('kit takes the first description of an ability even when it holds a nested template', () => {
+  const page = `==Gadgets==
+===Alpha===
+{{Quote|Dashes forward {{Icon|x}} for 2 tiles.}}{{Gadget|1}}
+{{Quote|Take no damage while dashing.}}{{Buffie|Gadget}}
+===Beta===
+{{Quote|Heals for 500.}}
+====Notes====
+Not an ability.
+==Star Powers==
+===One===
+{{Quote|Slows enemies.}}
+===Two===
+{{Quote|Reloads faster.}}
+`;
+  const k = kit(page);
+  assert.deepEqual(k.gadgets.map((g) => g.name), ['Alpha', 'Beta']);
+  assert.equal(k.gadgets[0].text, 'Dashes forward for 2 tiles.');
+});
+
+test('effects: cutting heals is not healing, a decoy is not damage', () => {
+  assert.deepEqual(effects("Byron's Super will also cause opponents to receive 75% less healing from any source for 9 seconds."), ['antiheal']);
+  assert.deepEqual(effects('Wendy launches a wind grenade that slows all enemies hit and stops them healing momentarily.'), ['control', 'antiheal']);
+  assert.deepEqual(effects('Leon creates an illusion of himself to confuse his enemies. The clone attacks enemies dealing minor damage.'), ['summon']);
+  // Ses propres fléchettes soignent moins : ce n'est ni un anti-soin ni une protection.
+  const darts = effects("Byron's next attack shoots 3 darts instead of one, each dealing 20% less damage and 40% less healing.");
+  assert.ok(darts.includes('heal') && !darts.includes('antiheal') && !darts.includes('shield'), darts.join());
+});
+
+test('effects: every way the game words a speed boost is mobility', () => {
+  for (const text of [
+    'While near the Damage Booster, 8-Bit gains +25% Movement Speed.',
+    'Hitting an enemy Brawler gives +2 sec movement speed.',
+    'Stunning an enemy grants +30% movement speed for 3 sec.',
+    'Movement speed increases while moving.',
+    'Has extremely increased movement speed during his Super.',
+    'Max momentarily boosts up her movement speed and that of nearby allies.',
+    "Colt's movement speed is increased by 13%.",
+  ]) assert.ok(effects(text).includes('mobility'), text);
+  assert.deepEqual(effects('Reduces the movement speed of enemies by 20%.'), ['control']);
+});
+
+test('stats keeps both ends when the damage grows with range or charge', () => {
+  const piper = stats('{{Brawler Infobox|Health = 2800|AttackLabel = Damage at min. range|Attack = 360|AttackLabel2 = Damage at max. range|Attack2 = 1800}}');
+  assert.equal(piper.hit, 360);
+  assert.equal(piper.hitMax, 1800);
+  const angelo = stats('{{Brawler Infobox|Health = 3100|AttackLabel = Min. Damage|Attack = 200|AttackLabel2 = Max. Damage|Attack2 = 2000}}');
+  assert.equal(angelo.hitMax, 2000);
+  assert.equal(stats('{{Brawler Infobox|Health = 2800|AttackLabel = Damage|Attack = 360|Attack2 = 900}}').hitMax, undefined);
+});

@@ -1,8 +1,11 @@
 // Lecture d'une page de brawler du wiki Brawl Stars (wikitexte).
 // On n'en garde que des faits : chiffres, noms, et la nature de chaque effet.
 
+const bare = (text) => text.replace(/<!--[\s\S]*?-->/g, '');
+
 /** Découpe `{{Modèle|a = 1|b = 2}}` en champs, sans couper les modèles ni les liens imbriqués. */
-export function infobox(text) {
+export function infobox(page) {
+  const text = bare(page);
   const start = text.search(/\{\{[^|{}]*Infobox\s*\|/);
   if (start < 0) return null;
   const fields = {};
@@ -28,8 +31,8 @@ export function infobox(text) {
 
 /** Premier nombre d'un champ : « 7.67 (Long)<br>10 (avec gadget) » → 7.67. */
 export function leading(value) {
-  const m = /\d+(?:\.\d+)?/.exec(value ?? '');
-  return m ? Number(m[0]) : null;
+  const m = /\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/.exec(value ?? '');
+  return m ? Number(m[0].replace(/,/g, '')) : null;
 }
 
 /** Portée utile : la première valeur, ou la plus grande sans condition si la première est un minimum. */
@@ -50,38 +53,67 @@ function section(text, title) {
   return end < 0 ? rest : rest.slice(0, end);
 }
 
+/** La première citation d'un passage, sans les modèles qu'elle contient. */
+function quote(chunk) {
+  const start = chunk.indexOf('{{Quote|');
+  if (start < 0) return '';
+  let depth = 0;
+  let out = '';
+  for (let i = start; i < chunk.length; i += 1) {
+    const two = chunk.slice(i, i + 2);
+    if (two === '{{') { depth += 1; i += 1; continue; }
+    if (two === '}}') { depth -= 1; i += 1; if (depth === 0) break; continue; }
+    if (depth === 1) out += chunk[i];
+  }
+  return out.replace(/^Quote\|/, '').replace(/\s+/g, ' ').trim();
+}
+
 function entries(body) {
-  return body.split(/^===\s*/m).slice(1).map((chunk) => ({
+  // Un titre de niveau 3 par capacité ; un sous-titre plus profond ferme sa description.
+  return body.split(/^===(?!=)\s*/m).slice(1).map((chunk) => ({
     name: chunk.slice(0, chunk.indexOf('===')).trim(),
     // La première citation est la description donnée en jeu.
-    text: (/\{\{Quote\|([^{}]*)\}\}/.exec(chunk)?.[1] ?? '').trim(),
+    text: quote(chunk.split(/^====/m)[0]),
   })).filter((e) => e.name);
 }
 
 /** Les deux gadgets et les deux pouvoirs stars, avec leur description en jeu. */
 export function kit(text) {
-  return { gadgets: entries(section(text, 'Gadgets')), starPowers: entries(section(text, 'Star Powers')) };
+  const page = bare(text);
+  return { gadgets: entries(section(page, 'Gadgets')), starPowers: entries(section(page, 'Star Powers')) };
 }
 
 // Une description qui parle de dégâts subis ou réduits : c'est une protection, pas une attaque.
-const DEFENSIVE = /\b(damage (\w+ ){0,3}(takes?|receives?|taken|received)|incoming (damage|hits)|(lose|reduc\w+) ([\w%]+ ){0,5}(their|the) damage|damage reduction|less damage|reduc\w+ (all |any |incoming )?damage)\b/i;
+const DEFENSIVE = /\b(damage (\w+ ){0,3}(takes?|receives?|taken|received)|incoming (damage|hits)|(lose|reduc\w+) ([\w%]+ ){0,5}(their|the) damage|damage reduction|(?<!deal\w* [\w%]+ )less damage|reduc\w+ (all |any |incoming )?damage)\b/i;
 const OFFENSIVE = /\b(deal\w*|does|do|adds?|gains?|extra|additional|more|bonus|increas\w+|double|triple)\b[^.]{0,30}\bdamage\b|\+\d+%? damage|damage per second|\bburn\w*|\bon fire\b|damages? (\w+ )?enemies|hurt enemies|\d+% more (?!health|speed)\w+|\bdamage (is )?(increased|boost\w*)/i;
 
+// Ralentir l'adversaire n'est pas aller plus vite soi-même.
+const SLOWS = /\b(slow\w*|reduc\w+|decreas\w+|lower\w*)\b[^.]{0,40}\bmovement speed\b/i;
+// Les soins de l'adversaire sont réduits : l'inverse d'un soin.
+const ANTIHEAL = /\b(opponents?|enem(y|ies)|them|targets?)\b[^.]{0,60}\b(less healing|healing (effects? )?(is |are )?reduced)\b|\b(stops?|prevents?) (them|enemies|opponents) (from )?healing\b/i;
+// Un leurre : les dégâts annoncés sont les siens, pas un bonus pour le brawler.
+const DECOY = /\b(clones?|illusions?|decoys?)\b/i;
+const MOVES = /\b(dash(es|ing)?|jumps?|leaps?|teleports?|(moves?|runs?) (\d+% )?faster|speed boost|travels? to|fl(y|ies) into the air)\b|\+\d+% speed/i;
+const HEALS = /\bheal(s|ed|ing)?\b|\bregenerat\w+|\b(regain|recover|restor)\w* [^.]{0,40}(health|hit points)\b|health is (fully )?restored/i;
+
+const CONTROLS = /\b(slow(s|ed|ing)?|stun(s|ned|ning)?|knock(s|ed|ing)? ?(\w+ ){0,3}(back|up|upwards)|pull(s|ed|ing)?|push(es|ed|ing)?|immobili\w+|freez\w+|silenc\w+|root(s|ed)?|hypnoti\w+|sleep)\b|prevent\w* (the enemy|them|enemies) from attacking|enemies in the air/i;
+
 const EFFECTS = [
-  ['mobility', /\b(dash(es|ing)?|jumps?|leaps?|teleports?|(gains?|increas\w+|boost\w*|extra|more) ([\w%]+ ){0,3}movement speed|movement speed (is )?(increased|boost\w*)|(moves?|runs?) (\d+% )?faster|speed boost|travels? to|fl(y|ies) into the air)\b|\+\d+% speed/i],
-  ['heal', /\bheal(s|ed|ing)?\b|\bregenerat\w+|\b(regain|recover|restor)\w* [^.]{0,40}(health|hit points)\b|health is (fully )?restored/i],
+  ['mobility', (t) => MOVES.test(t) || (/\bmovement speed\b/i.test(t) && !SLOWS.test(t))],
+  ['heal', (t) => !ANTIHEAL.test(t) && HEALS.test(t)],
   ['shield', (t) => DEFENSIVE.test(t) || /\b(shield\w*|immun\w+|invulnerab\w+|untargetable)\b|\+\d+ health\b/i.test(t)],
-  ['control', /\b(slow(s|ed|ing)?|stun(s|ned|ning)?|knock(s|ed|ing)? ?(\w+ ){0,3}(back|up|upwards)|pull(s|ed|ing)?|push(es|ed|ing)?|immobili\w+|freez\w+|silenc\w+|root(s|ed)?|hypnoti\w+|sleep)\b|prevent\w* (the enemy|them|enemies) from attacking|enemies in the air/i],
+  ['control', (t) => SLOWS.test(t) || CONTROLS.test(t)],
+  ['antiheal', ANTIHEAL],
   ['vision', /\b(reveal(s|ed|ing)?|see (all )?enemies|sight|spots? enemies)\b/i],
   ['stealth', /\b(invisib\w+|stealth\w*)\b/i],
   ['wallbreak', /\b(destroy(s|ed|ing)?|break(s|ing)?|bash(es)?) (through )?(walls?|obstacles?|cover|terrain|the environment)\b/i],
   ['walls', /\b(go(es)?|pass(es)?|travels?) through walls\b|\bbounces? (off|from) walls\b/i],
   ['cover', /\b(as cover|provide (\w+ )?cover|rebuilds? the environment|wall of wind|wind wall|blocks? (\w+ )?projectiles)\b/i],
-  ['damage', (t) => !DEFENSIVE.test(t) && OFFENSIVE.test(t)],
+  ['damage', (t) => !DEFENSIVE.test(t) && !DECOY.test(t) && OFFENSIVE.test(t)],
   ['range', /\b(increas\w+|longer|extra|more|extend\w*) (\w+ ){0,3}range\b|\brange (\w+ ){0,5}(is |are )?(increased|extended)\b/i],
   ['reload', /\b(reload\w*|ammo capacity|(extra|more|additional) ammo)\b/i],
   ['super', /\bsuper (charg\w+|is recharged)|\bcharg\w+ (\d+% of )?(the|his|her|its|their|\w+'s) super\b|\bsuper (\w+ ){0,3}(re)?charged\b|\brecharges? (\w+ ){0,2}super\b/i],
-  ['summon', /\b(spawn\w*|summons?|turret|deploys?|releases? \d+)\b/i],
+  ['summon', /\b(spawn\w*|summons?|turret|deploys?|releases? \d+|clones?|illusions?|decoys?)\b/i],
 ];
 
 /** Ce qu'apporte un gadget ou un pouvoir star, d'après sa description. */
@@ -103,6 +135,8 @@ export function stats(text) {
     speed: leading(get('MovementSpeed')),
     reload: leading(get('Reload')),
     hit: leading(get('Attack')),
+    // Dégâts qui montent avec la distance ou la charge : on garde aussi le maximum.
+    ...(/\bmin\b/i.test(get('AttackLabel') ?? '') && /\bmax\b/i.test(f.AttackLabel2 ?? '') ? { hitMax: leading(f.Attack2) } : {}),
     hits: leading(get('AttackBullets')) ?? 1,
     gadgets: tagged(gadgets),
     starPowers: tagged(starPowers),

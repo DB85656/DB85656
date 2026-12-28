@@ -382,3 +382,11 @@ test('matchup: a duel already worked out is reused, and nobody can alter it', ()
   // Une autre carte donne un autre duel : la mémoire ne les confond pas.
   assert.notEqual(matchup(a, b, ctx('knockout', { open: 2 })).score, first.score);
 });
+
+test('fit: shots that bounce are not blocked by walls, even at very long range', () => {
+  const bouncer = mk({ range: 5, tags: 'bounce' });
+  const texts = fit(bouncer, ctx('none', { walls: 2 })).reasons.map((r) => r.text);
+  assert.ok(texts.some((t) => /rebondissent/.test(t)));
+  assert.ok(!texts.some((t) => /bouchées/.test(t)));
+  assert.ok(fit(mk({ range: 5 }), ctx('none', { walls: 2 })).reasons.some((r) => /bouchées/.test(r.text)));
+});

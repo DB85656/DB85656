@@ -88,3 +88,22 @@ test('real data: every brawler has a loadout, and every effect has a French labe
     }
   }
 });
+
+test('no pick is forced when the other option has an effect we could not read', () => {
+  const me = mk('Me', { hp: 2, range: 4, gadgets: [['Trap', 'control'], ['Mystery']] });
+  const { gadget } = loadout(me, [diver()], ctx());
+  assert.equal(gadget.pick, null);
+});
+
+test('a small help from the mode alone is not enough to recommend an option', () => {
+  const me = mk('Me', { gadgets: [['Snack', 'heal'], ['Boom', 'damage']] });
+  assert.equal(loadout(me, [], ctx('hotZone')).gadget.pick, null);
+  assert.equal(loadout(me, [mk('Plain')], ctx('hotZone')).gadget.pick, null);
+});
+
+test('against a brawler that heals, cutting heals is worth taking', () => {
+  const me = mk('Me', { starPowers: [['Poison', 'antiheal'], ['Skin', 'shield']] });
+  const { starPower } = loadout(me, [mk('Medic', { tags: 'heal' })], ctx());
+  assert.equal(starPower.pick, 'Poison');
+  assert.match(starPower.why, /Medic/);
+});

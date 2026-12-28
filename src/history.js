@@ -22,11 +22,16 @@ export function record(list, e) {
   return next.slice(0, MAX_ENTRIES);
 }
 
+/** Retire du journal la draft commencée à l'instant `at`. */
+export const forget = (list, at) => (list.some((x) => x.at === at) ? list.filter((x) => x.at !== at) : list);
+
+// Au-delà, l'instant n'est plus une date valide.
+const MAX_TIME = 8.64e15;
 const ids = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
 function valid(e, { mapIds }) {
   return Boolean(e) && typeof e === 'object'
-    && Number.isFinite(e.at) && mapIds.has(e.mapId) && typeof e.mode === 'string'
+    && Number.isFinite(e.at) && Math.abs(e.at) <= MAX_TIME && mapIds.has(e.mapId) && typeof e.mode === 'string'
     && ['us', 'them'].includes(e.firstPick)
     && ids(e.bans) && ids(e.us) && ids(e.them)
     && [null, 'win', 'loss'].includes(e.result)
@@ -57,6 +62,9 @@ export function summary(list) {
   };
 }
 
+const two = (n) => String(n).padStart(2, '0');
+/** Le jour de la draft, à l'heure du joueur. */
+const day = (at) => { const t = new Date(at); return `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())}`; };
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1).replace('.', ',')}`;
 const RESULT = { win: 'victoire', loss: 'défaite' };
 
@@ -66,7 +74,7 @@ export function report(list, names) {
   const s = summary(list);
   const team = (v) => v.map(names.name).join(', ') || '—';
   const lines = list.map((e, i) => [
-    `${i + 1}. ${new Date(e.at).toISOString().slice(0, 10)} · ${names.mode(e.mode)} · ${names.map(e.mapId)} · premier pick : ${e.firstPick === 'us' ? 'nous' : 'eux'}`,
+    `${i + 1}. ${day(e.at)} · ${names.mode(e.mode)} · ${names.map(e.mapId)} · premier pick : ${e.firstPick === 'us' ? 'nous' : 'eux'}`,
     `   Bans : ${team(e.bans)}`,
     `   Nous : ${team(e.us)} — Eux : ${team(e.them)}`,
     `   Bilan annoncé : ${e.edge === null ? 'non calculé' : signed(e.edge)} — Résultat : ${RESULT[e.result] ?? 'non noté'}`,

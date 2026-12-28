@@ -67,12 +67,18 @@ c'est fiable dans l'ensemble, pas à 100 %. Les dégâts (de 1 à 5) et les
   les murs, le Braquage veut des dégâts sur le coffre, etc.
 - **Équipe** : un manque comblé rapporte des points, un rôle en double en coûte.
 - **Un coup d'avance** (`src/plan.js`) : chacun de nos meilleurs candidats paie
-  la moitié de ce qu'il fait gagner à la meilleure réponse adverse, nommée ;
-  il est crédité s'il leur enlève leur meilleur choix. Avec le premier pick,
-  le meilleur brawler n'est plus proposé en ban : on le prend.
+  la moitié de ce qu'il fait gagner à la meilleure réponse adverse, nommée
+  quand elle pèse plus que le risque de contre général ; il est crédité s'il
+  leur enlève leur meilleur choix. Avec le premier pick, le meilleur brawler
+  n'est plus proposé en ban : on le prend. Le duo et les réponses prêtes sont
+  lus dans le classement de l'état suivant : ce qui est annoncé est ce qui
+  s'affichera au geste d'après.
+- **Mes brawlers** (`src/scope.js`) : le filtre s'applique jusqu'à ce que notre
+  équipe ait pris l'un d'eux, puis se lève pour les picks des coéquipiers.
 - **Équipement** (`src/loadout.js`) : chaque menace adverse (plongeur, portée
   supérieure, tank, invisible, lanceur derrière des murs) donne des points aux
   effets qui y répondent ; l'option qui en réunit nettement le plus est conseillée.
+  Rien n'est conseillé quand l'effet de l'autre option n'a pas pu être lu.
 
 Les poids sont des choix de conception : ajuste-les dans `src/engine.js` si un
 classement te paraît faux.

@@ -147,8 +147,9 @@ const frozen = (score, reasons) => Object.freeze({ score, reasons: Object.freeze
 export function matchup(a, b, ctx) {
   return remembered(a, b, ctx.map, () => {
     const reasons = [
-      ...threat(a, b, ctx).map(({ pts, rule, text }) => ({ pts, rule, text })),
-      ...threat(b, a, ctx).map(({ pts, rule, against }) => ({ pts: -pts, rule, text: against })),
+      // `vs` : l'adversaire dont parle la raison.
+      ...threat(a, b, ctx).map(({ pts, rule, text }) => ({ pts, rule, text, vs: b.id })),
+      ...threat(b, a, ctx).map(({ pts, rule, against }) => ({ pts: -pts, rule, text: against, vs: b.id })),
     ];
     const total = sum(reasons);
     if (Math.abs(total) <= DUEL_CAP) return frozen(total, reasons);
@@ -166,7 +167,7 @@ const MAP_RULES = [
   (b, map) => map.walls >= 1 && has(b, 'lob') && [map.walls === 2 ? 1.5 : 0.5, 'des murs : tire par-dessus, à l’abri'],
   (b, map) => map.walls >= 1 && has(b, 'bounce') && [map.walls === 2 ? 1.5 : 0.5, 'des murs : ses tirs rebondissent derrière les abris'],
   (b, map) => map.walls === 0 && has(b, 'lob') && [-1, "peu de murs : aucun abri d'où lancer"],
-  (b, map) => map.walls === 2 && b.range === 5 && !has(b, 'lob', 'wallbreak') && [-1, 'beaucoup de murs : lignes de tir bouchées'],
+  (b, map) => map.walls === 2 && b.range === 5 && !has(b, 'lob', 'wallbreak', 'bounce') && [-1, 'beaucoup de murs : lignes de tir bouchées'],
   (b, map) => map.walls === 2 && has(b, 'wallbreak') && [0.5, 'beaucoup de murs : peut ouvrir la carte'],
   (b, map) => map.bushes === 2 && (has(b, 'spread') || b.range <= 2) && [1, 'beaucoup de buissons : embuscades de près'],
   (b, map) => map.bushes === 2 && has(b, 'reveal') && [1, 'beaucoup de buissons : les révèle'],
@@ -338,10 +339,13 @@ export function scorePick({ ctx, allies, enemies, pool, enemyPicksLeft }) {
 /**
  * Classe les brawlers à bannir : forts sur cette carte et difficiles à contrer.
  * `firstPick` ('us' ou 'them') : le meilleur brawler se garde si on choisit en
- * premier, et se bannit d'autant plus si c'est l'adversaire.
+ * premier, et se bannit d'autant plus si c'est l'adversaire. `prize` désigne
+ * ce brawler quand l'appelant le connaît mieux (son propre classement de pick).
  */
-export function scoreBan({ ctx, pool, firstPick }) {
-  const prize = firstPick ? scorePick({ ctx, allies: [], enemies: [], pool, enemyPicksLeft: 3 })[0]?.brawler.id : null;
+export function scoreBan({ ctx, pool, firstPick, prize: given }) {
+  const prize = !firstPick ? null
+    : given !== undefined ? given
+      : scorePick({ ctx, allies: [], enemies: [], pool, enemyPicksLeft: 3 })[0]?.brawler.id;
   return pool.map((b) => {
     const others = pool.filter((o) => o.id !== b.id);
     const reasons = [...fit(b, ctx).reasons];

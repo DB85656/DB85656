@@ -13,7 +13,9 @@ const bestFor = (args) => scorePick({ ...args, enemyPicksLeft: 0 })[0] ?? null;
  * Reclasse nos meilleurs candidats d'après ce que l'adversaire peut répondre.
  * Un pick paie la moitié de ce qu'il fait gagner à leur meilleure réponse ;
  * il est crédité s'il leur enlève ou affaiblit leur meilleur choix.
- * Cette réponse nommée remplace l'avertissement général « risque de contre ».
+ * La réponse nommée remplace l'avertissement général « risque de contre »
+ * quand elle coûte plus cher que lui ; sinon l'avertissement reste. Jamais les deux :
+ * ce serait compter deux fois le même danger.
  */
 export function anticipate({ ctx, allies, enemies, pool, ranked, depth = 15 }) {
   const before = bestFor({ ctx, allies: enemies, enemies: allies, pool });
@@ -21,11 +23,13 @@ export function anticipate({ ctx, allies, enemies, pool, ranked, depth = 15 }) {
   const head = ranked.slice(0, depth).map((entry) => {
     const c = entry.brawler;
     const reply = bestFor({ ctx, allies: enemies, enemies: [...allies, c], pool: without(pool, c) });
-    const reasons = entry.reasons.filter((r) => r.rule !== 'exposure' && r.rule !== 'neutral');
     const swing = reply ? reply.score - before.score : 0;
-    if (swing > 0) {
-      reasons.push({ pts: -0.5 * swing, rule: 'reply', text: `Leur meilleure réponse : ${reply.brawler.name}` });
-    } else if (swing < 0) {
+    const warning = entry.reasons.find((r) => r.rule === 'exposure');
+    const named = swing > 0 ? { pts: -0.5 * swing, rule: 'reply', text: `Leur meilleure réponse : ${reply.brawler.name}` } : null;
+    const useNamed = named && (!warning || named.pts < warning.pts);
+    const reasons = entry.reasons.filter((r) => r.rule !== 'neutral' && !(useNamed && r === warning));
+    if (useNamed) reasons.push(named);
+    if (swing < 0) {
       reasons.push({
         pts: -0.5 * swing,
         rule: 'deny',
@@ -38,15 +42,15 @@ export function anticipate({ ctx, allies, enemies, pool, ranked, depth = 15 }) {
 }
 
 /**
- * Nos deux picks d'affilée, choisis ensemble : le second est noté avec le
- * premier déjà dans l'équipe. `allow` limite le choix (mes brawlers).
+ * Nos deux picks d'affilée, choisis ensemble. `ranked` : notre classement
+ * maintenant. `next(b)` : le classement que la page montrera une fois `b`
+ * pris ; le partenaire en est la tête, pour que le duo annoncé et le
+ * classement suivant disent la même chose.
  */
-export function bestPair({ ctx, allies, enemies, pool, enemyPicksLeft, ranked, depth = 10, allow = () => true }) {
+export function bestPair({ ranked, next, depth = 5 }) {
   let best = null;
   for (const first of ranked.slice(0, depth)) {
-    const second = scorePick({
-      ctx, allies: [...allies, first.brawler], enemies, pool: without(pool, first.brawler), enemyPicksLeft,
-    }).find((e) => allow(e.brawler));
+    const second = next(first.brawler)[0];
     if (!second) continue;
     const score = first.score + second.score;
     if (!best || score > best.score + 1e-9) best = { pair: [first, second], score };
@@ -55,14 +59,15 @@ export function bestPair({ ctx, allies, enemies, pool, enemyPicksLeft, ranked, d
 }
 
 /**
- * Pendant leur tour : pour chacun de leurs picks probables (`likely`),
- * notre meilleure réponse, calculée d'avance.
+ * Pendant leur tour : pour chacun de leurs picks probables (`likely`), notre
+ * meilleure réponse, calculée d'avance. `rank(b)` : le classement que la page
+ * nous montrera s'ils prennent `b`. `why` : la raison de cette réponse qui
+ * parle de leur pick, s'il y en a une.
  */
-export function forecast({ ctx, us, them, pool, likely, theirPicksAfter, allow = () => true }) {
-  return likely.map((pick) => ({
-    pick,
-    answer: scorePick({
-      ctx, allies: us, enemies: [...them, pick.brawler], pool: without(pool, pick.brawler), enemyPicksLeft: theirPicksAfter,
-    }).find((e) => allow(e.brawler)) ?? null,
-  }));
+export function forecast({ likely, rank }) {
+  return likely.map((pick) => {
+    const answer = rank(pick.brawler)[0] ?? null;
+    const about = answer?.reasons.find((r) => r.pts > 0 && r.vs === pick.brawler.id);
+    return { pick, answer, why: about?.text ?? null };
+  });
 }

@@ -65,51 +65,105 @@ test('anticipate: only the top candidates are looked at, the rest come back unto
   assert.deepEqual(out.filter((e) => !reason(e, 'reply')).map((e) => e.reasons), ranked.slice(1).map((e) => e.reasons));
 });
 
+test('anticipate: the counter warning stays when no named reply replaces it', () => {
+  const star = mk('Star', { tags: 'area' });
+  const sniper = mk('Sniper', { range: 5 });
+  const plain = mk('Plain');
+  const pool = [star, sniper, plain, mk('A'), mk('B')];
+  const base = { ctx: ctx('hotZone'), allies: [], enemies: [], pool };
+  const out = anticipate({ ...base, ranked: scorePick({ ...base, enemyPicksLeft: 1 }) });
+  const entry = out.find((e) => e.brawler.id === plain.id);
+  // Leur meilleur choix reste Star avec ou sans nous : pas de réponse à nommer, mais le tireur reste une menace.
+  assert.equal(reason(entry, 'reply'), undefined);
+  near(reason(entry, 'exposure').pts, -0.25);
+});
+
+test('anticipate: of the warning and the named reply, the costlier one is kept, never both', () => {
+  const star = mk('Star', { range: 2, tags: 'area' });
+  const target = mk('Target', { range: 1, tags: 'summon' });
+  const pool = [star, target, mk('S1', { range: 5 }), mk('S2', { range: 5 }), mk('S3', { range: 5 })];
+  const base = { ctx: ctx('hotZone'), allies: [], enemies: [], pool };
+  const out = anticipate({ ...base, ranked: scorePick({ ...base, enemyPicksLeft: 1 }) });
+  const entry = out.find((e) => e.brawler.id === target.id);
+  // Trois tireurs le tiennent à distance (−0,75) ; la réponse Star ne coûterait que −0,5.
+  near(reason(entry, 'exposure').pts, -0.75);
+  assert.equal(reason(entry, 'reply'), undefined);
+});
+
+const after = (base) => (first) => scorePick({ ...base, allies: [...base.allies, first], pool: base.pool.filter((o) => o.id !== first.id) });
+
 test('bestPair: two picks in a row are chosen together, for what they do for each other', () => {
   const healer = mk('Healer', { tags: 'heal' });
   const tank = mk('Tank', { hp: 5, range: 1 });
   const pool = [mk('A'), healer, mk('B'), tank];
   const base = { ctx: ctx(), allies: [], enemies: [], pool, enemyPicksLeft: 0 };
-  const duo = bestPair({ ...base, ranked: scorePick(base) });
+  const duo = bestPair({ ranked: scorePick(base), next: after(base) });
   assert.deepEqual(duo.pair.map((e) => e.brawler.name).sort(), ['Healer', 'Tank']);
   assert.ok(duo.pair[1].reasons.some((r) => r.rule === 'syn-heal'));
   near(duo.score, duo.pair[0].score + duo.pair[1].score);
 });
 
+test('bestPair: the partner is the very brawler the ranking will put first after the first pick', () => {
+  const healer = mk('Healer', { tags: 'heal' });
+  const tank = mk('Tank', { hp: 5, range: 1 });
+  const pool = [mk('A'), healer, mk('B'), tank];
+  const base = { ctx: ctx(), allies: [], enemies: [], pool, enemyPicksLeft: 0 };
+  const next = after(base);
+  const duo = bestPair({ ranked: scorePick(base), next });
+  assert.deepEqual(duo.pair[1], next(duo.pair[0].brawler)[0]);
+  assert.notEqual(duo.pair[0].brawler.id, duo.pair[1].brawler.id);
+});
+
 test('bestPair: nothing to say with fewer than two brawlers left', () => {
   const pool = [mk('Only')];
   const base = { ctx: ctx(), allies: [], enemies: [], pool, enemyPicksLeft: 0 };
-  assert.equal(bestPair({ ...base, ranked: scorePick(base) }), null);
+  assert.equal(bestPair({ ranked: scorePick(base), next: after(base) }), null);
 });
 
-test('bestPair: the pair respects the list of brawlers we may pick', () => {
+test('bestPair: only my own pick is limited to the brawlers I play, the teammate is free', () => {
   const healer = mk('Healer', { tags: 'heal' });
   const tank = mk('Tank', { hp: 5, range: 1 });
-  const a = mk('A'), b = mk('B');
-  const pool = [a, healer, b, tank];
+  const pool = [mk('A'), healer, mk('B'), tank];
   const base = { ctx: ctx(), allies: [], enemies: [], pool, enemyPicksLeft: 0 };
-  const allow = (x) => x.id !== tank.id;
-  const duo = bestPair({ ...base, ranked: scorePick(base).filter((e) => allow(e.brawler)), allow });
-  assert.ok(!duo.pair.some((e) => e.brawler.id === tank.id));
+  const mine = scorePick(base).filter((e) => e.brawler.id === healer.id);
+  const duo = bestPair({ ranked: mine, next: after(base) });
+  assert.deepEqual(duo.pair.map((e) => e.brawler.name), ['Healer', 'Tank']);
 });
 
-test('forecast: for each pick they are likely to make, our best answer is ready', () => {
+const answerTo = (c, pool, allow = () => true) => (pick) => scorePick({
+  ctx: c, allies: [], enemies: [pick], pool: pool.filter((o) => o.id !== pick.id), enemyPicksLeft: 0,
+}).filter((e) => allow(e.brawler));
+
+test('forecast: for each pick they are likely to make, our best answer is ready, with the reason against that pick', () => {
   const { sniper, diver, pool } = trio();
   const c = ctx();
   const likely = scorePick({ ctx: c, allies: [], enemies: [], pool, enemyPicksLeft: 0 }).filter((e) => e.brawler.id === sniper.id);
-  const [line] = forecast({ ctx: c, us: [], them: [], pool, likely, theirPicksAfter: 0 });
+  const [line] = forecast({ likely, rank: answerTo(c, pool) });
   assert.equal(line.pick.brawler.id, sniper.id);
   assert.equal(line.answer.brawler.id, diver.id);
-  assert.ok(line.answer.reasons.some((r) => /Sniper/.test(r.text)));
+  assert.match(line.why, /Sniper/);
 });
 
-test('forecast: the answer comes from the brawlers we may pick, and is null when none is left', () => {
+test('forecast: the reason is only given when it is about their pick', () => {
+  const zone = mk('Zone', { tags: 'area' });
+  const them = mk('Them');
+  const c = ctx('hotZone');
+  const pool = [zone, them, mk('A')];
+  const likely = scorePick({ ctx: c, allies: [], enemies: [], pool, enemyPicksLeft: 0 }).filter((e) => e.brawler.id === them.id);
+  const [line] = forecast({ likely, rank: answerTo(c, pool) });
+  // Zone est la meilleure réponse parce qu'il tient la zone, pas à cause de leur pick.
+  assert.equal(line.answer.brawler.id, zone.id);
+  assert.equal(line.why, null);
+});
+
+test('forecast: the answer is whatever our own ranking gives, and null when it gives nothing', () => {
   const { sniper, diver, plain, pool } = trio();
   const c = ctx();
   const likely = scorePick({ ctx: c, allies: [], enemies: [], pool, enemyPicksLeft: 0 }).filter((e) => e.brawler.id === sniper.id);
-  const base = { ctx: c, us: [], them: [], pool, likely, theirPicksAfter: 0 };
-  assert.equal(forecast({ ...base, allow: (b) => b.id !== diver.id })[0].answer.brawler.id, plain.id);
-  assert.equal(forecast({ ...base, allow: () => false })[0].answer, null);
+  assert.equal(forecast({ likely, rank: answerTo(c, pool, (b) => b.id !== diver.id) })[0].answer.brawler.id, plain.id);
+  const none = forecast({ likely, rank: answerTo(c, pool, () => false) })[0];
+  assert.equal(none.answer, null);
+  assert.equal(none.why, null);
 });
 
 test('scoreBan: with the first pick we keep the best brawler for ourselves, without it we ban it', () => {
@@ -125,4 +179,13 @@ test('scoreBan: with the first pick we keep the best brawler for ourselves, with
   const theirs = of(scoreBan({ ctx: c, pool, firstPick: 'them' }));
   assert.equal(reason(theirs, 'first').pts, 1);
   assert.equal(scoreBan({ ctx: c, pool, firstPick: 'us' }).filter((e) => reason(e, 'first')).length, 1);
+});
+
+test('scoreBan: the caller can say which brawler we would take first', () => {
+  const star = mk('Star', { tags: 'area' });
+  const mine = mk('Mine');
+  const pool = [star, mine, mk('A')];
+  const out = scoreBan({ ctx: ctx('hotZone'), pool, firstPick: 'us', prize: mine.id });
+  assert.equal(reason(out.find((e) => e.brawler.id === mine.id), 'first').pts, -1.5);
+  assert.equal(reason(out.find((e) => e.brawler.id === star.id), 'first'), undefined);
 });

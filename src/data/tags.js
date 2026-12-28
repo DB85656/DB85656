@@ -24,3 +24,21 @@ export const TAGS = {
   burst: 'gros dégâts instantanés',
   safe: 'vide vite un coffre',
 };
+
+// Ce qu'apporte un gadget ou un pouvoir star (champ `fx` de stats.js).
+export const FX = {
+  mobility: 'mobilité',
+  heal: 'soin',
+  shield: 'protection',
+  control: 'contrôle',
+  vision: 'vision',
+  stealth: 'discrétion',
+  wallbreak: 'casse-murs',
+  walls: 'passe les murs',
+  cover: 'abri',
+  damage: 'dégâts',
+  range: 'portée',
+  reload: 'recharge',
+  super: 'charge du super',
+  summon: 'invocation',
+};

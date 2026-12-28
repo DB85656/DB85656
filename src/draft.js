@@ -74,6 +74,15 @@ export function turn(d) {
   return sideAt(d.firstPick, d.us.length + d.them.length);
 }
 
+/** Nombre de picks d'affilée que le camp au trait va faire (0 hors des picks). */
+export function streak(d) {
+  const side = turn(d);
+  if (!side) return 0;
+  let n = 0;
+  for (let i = d.us.length + d.them.length; i < PICK_ORDER.length && sideAt(d.firstPick, i) === side; i += 1) n += 1;
+  return n;
+}
+
 export function picksLeft(d, side) {
   return PICK_ORDER.length / 2 - d[side].length;
 }

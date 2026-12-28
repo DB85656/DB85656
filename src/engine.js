@@ -284,12 +284,13 @@ const SHOWN = 0.05;
 
 const NEUTRAL = { pts: 0, rule: 'neutral', text: 'Ni atout ni défaut marqué ici' };
 
-function finish(brawler, reasons) {
+/** Une ligne de classement : les raisons qui comptent, triées, et leur somme. */
+export function tally(brawler, reasons) {
   const kept = reasons.filter((r) => Math.abs(r.pts) >= SHOWN).sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
   return { brawler, score: sum(kept), reasons: kept.length ? kept : [NEUTRAL] };
 }
 
-const byScore = (x, y) => y.score - x.score || x.brawler.name.localeCompare(y.brawler.name);
+export const byScore = (x, y) => y.score - x.score || x.brawler.name.localeCompare(y.brawler.name);
 const names = (list) => list.map((b) => b.name).join(', ');
 
 /**
@@ -312,12 +313,17 @@ export function scorePick({ ctx, allies, enemies, pool, enemyPicksLeft }) {
         reasons.push({ pts: -0.5 * e.score, rule: 'exposure', text: `Risque de contre : ${names(e.counters)} encore disponibles` });
       }
     }
-    return finish(b, reasons);
+    return tally(b, reasons);
   }).sort(byScore);
 }
 
-/** Classe les brawlers à bannir : forts sur cette carte et difficiles à contrer. */
-export function scoreBan({ ctx, pool }) {
+/**
+ * Classe les brawlers à bannir : forts sur cette carte et difficiles à contrer.
+ * `firstPick` ('us' ou 'them') : le meilleur brawler se garde si on choisit en
+ * premier, et se bannit d'autant plus si c'est l'adversaire.
+ */
+export function scoreBan({ ctx, pool, firstPick }) {
+  const prize = firstPick ? scorePick({ ctx, allies: [], enemies: [], pool, enemyPicksLeft: 3 })[0]?.brawler.id : null;
   return pool.map((b) => {
     const others = pool.filter((o) => o.id !== b.id);
     const reasons = [...fit(b, ctx).reasons];
@@ -330,6 +336,11 @@ export function scoreBan({ ctx, pool }) {
       if (e.score > 0) reasons.push({ pts: -0.5 * e.score, rule: 'exposure', text: `Se contre avec ${names(e.counters)}` });
       else reasons.push({ pts: 0.5, rule: 'exposure', text: 'Aucun vrai contre disponible' });
     }
-    return finish(b, reasons);
+    if (b.id === prize) {
+      reasons.push(firstPick === 'us'
+        ? { pts: -1.5, rule: 'first', text: 'On choisit en premier : à prendre plutôt qu’à bannir' }
+        : { pts: 1, rule: 'first', text: 'Ils choisissent en premier : ils le prendraient' });
+    }
+    return tally(b, reasons);
   }).sort(byScore);
 }

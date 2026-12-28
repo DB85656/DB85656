@@ -133,3 +133,14 @@ test('undo after the sixth ban takes back that ban, not just the automatic start
   const manual = undo(startPicks(['a', 'b'].reduce(enter, fresh())));
   assert.deepEqual([manual.phase, manual.bans], ['bans', ['a', 'b']]);
 });
+
+test('streak counts the picks in a row the side to move has', async () => {
+  const { streak } = await import('../src/draft.js');
+  let d = createDraft({ mode: 'gemGrab', mapId: 'gemGrab-mixed', firstPick: 'us' });
+  assert.equal(streak(d), 0);
+  d = startPicks(d);
+  const seen = [];
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) { seen.push(streak(d)); d = pick(d, id); }
+  assert.deepEqual(seen, [1, 2, 1, 2, 1, 1]);
+  assert.equal(streak(d), 0);
+});

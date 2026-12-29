@@ -90,8 +90,12 @@ test('effects names what an ability brings', () => {
 test('stats puts a whole page into the record the app stores', () => {
   assert.deepEqual(stats(PAGE), {
     hp: 5000, range: 5.33, speed: 770, reload: 1.6, hit: 440, hits: 5,
-    gadgets: [{ name: 'Boots', fx: ['mobility', 'reload'] }, { name: 'Bandage', fx: ['heal'] }],
+    gadgets: [
+      { name: 'Boots', fx: ['mobility', 'reload'], buffie: { text: 'Take no damage while dashing.', fx: ['mobility', 'shield'] } },
+      { name: 'Bandage', fx: ['heal'] },
+    ],
     starPowers: [{ name: 'Thick Skin', fx: ['shield'] }, { name: 'Rage', fx: ['reload'] }],
+    buffies: true,
   });
 });
 
@@ -298,4 +302,51 @@ test('released is the first day of the history', async () => {
   const { history, released } = await import('../tools/wiki.js');
   assert.equal(released(history(HISTORY)), '2020-12-19');
   assert.equal(released([]), null);
+});
+
+// ——— Buffies ——————————————————————————————————————————————————————————
+
+const BUFFIE_PAGE = `{{Brawler Infobox|Health = 3900|Attack = 340}}
+==Gadgets==
+===Fast Forward===
+{{Quote|Shelly dashes ahead, skipping a few unnecessary steps! Cooldown: 16 seconds.}}
+{{Gadget|1}}
+Details about the dash.
+
+{{Quote|Take no damage while dashing.}}{{Buffie|Gadget}}
+With the Buffie, Shelly becomes immune to damage while dashing.
+
+===Clay Pigeons===
+{{Quote|Shelly focuses her fire to a smaller area with an increased range.}}
+{{Gadget|2}}
+{{Quote|Attacks slow enemies. Increases duration with each hit.}}{{Buffie|Gadget}}
+==Star Powers==
+===Shell Shock===
+{{Quote|Shelly's Super shells slow down enemies for 2 sec!}}
+{{StarPower|1}}
+===Band-Aid===
+{{Quote|When Shelly falls below 40% health, she instantly heals.}}
+{{Quote|Gain 15% movement speed for 3 secs.}}{{Buffie|Star}}
+`;
+
+test('kit reads the Buffie of an ability: the description that the Buffie template follows', () => {
+  const k = kit(BUFFIE_PAGE);
+  assert.equal(k.gadgets[0].text, 'Shelly dashes ahead, skipping a few unnecessary steps! Cooldown: 16 seconds.');
+  assert.equal(k.gadgets[0].buffie, 'Take no damage while dashing.');
+  assert.equal(k.gadgets[1].buffie, 'Attacks slow enemies. Increases duration with each hit.');
+  assert.equal(k.starPowers[0].buffie, '');
+  assert.equal(k.starPowers[1].buffie, 'Gain 15% movement speed for 3 secs.');
+});
+
+test('stats keeps each Buffie with its text and what it brings, and marks the brawler as having Buffies', () => {
+  const s = stats(BUFFIE_PAGE);
+  assert.equal(s.buffies, true);
+  assert.deepEqual(s.gadgets[0], { name: 'Fast Forward', fx: ['mobility'], buffie: { text: 'Take no damage while dashing.', fx: ['mobility', 'shield'] } });
+  assert.deepEqual(s.gadgets[1].buffie, { text: 'Attacks slow enemies. Increases duration with each hit.', fx: ['control'] });
+  assert.deepEqual(s.starPowers[0], { name: 'Shell Shock', fx: ['control'] });
+  assert.deepEqual(s.starPowers[1].buffie, { text: 'Gain 15% movement speed for 3 secs.', fx: ['mobility'] });
+});
+
+test('stats: a brawler without Buffies carries no mark', () => {
+  assert.equal('buffies' in stats('{{Brawler Infobox|Health = 3000}}\n==Gadgets==\n===Alpha===\n{{Quote|Heals for 500.}}'), false);
 });

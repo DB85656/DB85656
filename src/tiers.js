@@ -3,10 +3,10 @@
 // devine pas : sans tier list, il s'en tient aux capacités.
 
 /** Les niveaux, du meilleur au moins bon. */
-export const TIERS = ['S', 'A', 'B', 'C', 'D'];
+export const TIERS = ['S', 'A', 'B', 'C', 'D', 'F'];
 
-// « S+ » se range avec S, « F » avec D : l'outil ne pèse que cinq niveaux.
-const LEVEL = { 'S+': 'S', S: 'S', A: 'A', B: 'B', C: 'C', D: 'D', F: 'D' };
+// « S+ » se range avec S : l'outil pèse six niveaux.
+const LEVEL = { 'S+': 'S', S: 'S', A: 'A', B: 'B', C: 'C', D: 'D', F: 'F' };
 // « S : … », « Tier S — … », « S+ tier - … », ou le niveau seul sur sa ligne.
 const HEADING = /^\s*(?:tier\s*)?(S\+|[SABCDF])(?:\s*-?\s*tier)?\s*(?:[:=\-–—]\s*(.*))?$/i;
 // Ce qui accompagne souvent un nom sans en faire partie.
@@ -32,7 +32,7 @@ export function parseTiers(text, brawlers) {
     for (let i = 0; i < words.length;) {
       let n = Math.min(longest, words.length - i);
       while (n > 0 && !byName.has(bare(words.slice(i, i + n).join('')))) n -= 1;
-      if (n === 0) { unknown.push(words[i]); i += 1; continue; }
+      if (n === 0) { unknown.push(words[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')); i += 1; continue; }
       const id = byName.get(bare(words.slice(i, i + n).join('')));
       if (!tiers.has(id)) tiers.set(id, level);
       i += n;
@@ -57,6 +57,12 @@ export function place(tiers, id, tier) {
   const next = new Map(tiers);
   if (tier) next.set(id, tier); else next.delete(id);
   return next;
+}
+
+/** Combien de brawlers à chaque niveau, du meilleur au moins bon, sans les niveaux vides. */
+export function counts(tiers) {
+  const placed = [...tiers.values()];
+  return TIERS.map((t) => [t, placed.filter((x) => x === t).length]).filter(([, n]) => n > 0);
 }
 
 export const saveTiers = ({ at, tiers }) => JSON.stringify({ at, list: [...tiers] });

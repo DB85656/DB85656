@@ -51,12 +51,28 @@
       </details>
     </section>
 
+    <section class="panel" aria-labelledby="titre-tiers">
+      <h2 id="titre-tiers">Méta : la tier list</h2>
+      <details id="ma-tier-list" class="fold">
+        <summary><span id="resume-tiers"></span></summary>
+        <p class="hint">La tier list valorise les brawlers forts en ce moment, sans rien changer à leurs capacités : S et A pèsent pour un pick ou un ban, C, D et F contre. Pour la corriger, choisis un niveau puis touche les brawlers à y placer ; toucher un brawler déjà à ce niveau le retire.</p>
+        <div id="choix-niveau" class="segmented small six" role="radiogroup" aria-label="Niveau à donner"></div>
+        <div id="choix-tiers" class="grid"></div>
+        <label class="hint" for="texte-tiers">Ou colle-la en texte, un niveau par ligne :</label>
+        <textarea id="texte-tiers" rows="4" autocapitalize="off" spellcheck="false" placeholder="S : Hank, Chuck&#10;A : Bolt, Juju"></textarea>
+        <button id="lire-tiers" class="ghost" type="button">Lire ce texte</button>
+        <p id="retour-tiers" class="hint" aria-live="polite"></p>
+        <button id="tiers-depart" class="ghost" type="button">Revenir à la tier list de départ</button>
+        <button id="tiers-vide" class="ghost danger" type="button">Effacer la tier list</button>
+      </details>
+    </section>
+
     <section class="panel" aria-labelledby="titre-journal">
       <h2 id="titre-journal">Journal de mes drafts</h2>
       <div id="journal-corps" class="journal"></div>
     </section>
 
-    <p class="fineprint"><span id="source"></span> Outil de fan, sans lien avec Supercell : les conseils sont déduits des capacités de chaque brawler, pas de statistiques de victoire.</p>
+    <p class="fineprint"><span id="source"></span> Outil de fan, sans lien avec Supercell : les conseils sont déduits des capacités de chaque brawler et valorisés par une tier list, pas par des statistiques de victoire.</p>
   </section>
 
   <section id="ecran-draft" class="screen" hidden>

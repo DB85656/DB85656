@@ -55,17 +55,20 @@ const MARGIN = 1;
 function choose(options = [], needs) {
   if (options.length === 0) return { options: [], pick: null, why: null, unread: false };
   const scored = options.map((o) => {
-    const hits = needs.map((need) => ({ need, pts: Math.max(0, ...o.fx.map((fx) => need.fx[fx] ?? 0)) })).filter((h) => h.pts > 0);
-    return { name: o.name, fx: o.fx, score: hits.reduce((s, h) => s + h.pts, 0), hits };
+    // Le Buffie d'une option lui ajoute ses effets : `buffie` dit lesquels sont nouveaux.
+    const buffie = (o.buffie?.fx ?? []).filter((fx) => !o.fx.includes(fx));
+    const fx = [...o.fx, ...buffie];
+    const hits = needs.map((need) => ({ need, pts: Math.max(0, ...fx.map((f) => need.fx[f] ?? 0)) })).filter((h) => h.pts > 0);
+    return { name: o.name, fx, buffie, score: hits.reduce((s, h) => s + h.pts, 0), hits };
   });
   const ranked = [...scored].sort((x, y) => y.score - x.score);
   const lead = ranked[0].score - (ranked[1]?.score ?? 0);
   // Une option dont l'effet n'a pas été reconnu ne peut pas être écartée : on ne tranche pas.
-  const allRead = options.every((o) => o.fx.length > 0);
+  const allRead = scored.every((o) => o.fx.length > 0);
   const clear = allRead && ranked[0].score > 0 && lead >= MARGIN;
   const main = clear ? ranked[0].hits.sort((x, y) => y.pts - x.pts)[0] : null;
   return {
-    options: scored.map(({ name, fx, score }) => ({ name, fx, score })),
+    options: scored.map(({ name, fx, buffie, score }) => ({ name, fx, buffie, score })),
     pick: clear ? ranked[0].name : null,
     why: main ? main.need.text : null,
     // Vrai quand l'effet d'une option n'a pas été reconnu : pas d'avis, plutôt qu'un choix libre.

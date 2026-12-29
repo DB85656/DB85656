@@ -120,3 +120,14 @@ test('the reason tells a healer of allies from a brawler that heals itself', () 
   assert.match(loadout(me, [mk('Medic', { tags: 'heal' })], ctx()).starPower.why, /Medic soigne son équipe/);
   assert.match(loadout(me, [mk('Vamp', { tags: 'selfheal' })], ctx()).starPower.why, /Vamp se soigne/);
 });
+
+// ——— Buffies ——————————————————————————————————————————————————————————
+
+test('a Buffie adds its effect to the option it upgrades, and the advice says what it adds', () => {
+  const me = mk('Me', { hp: 2, range: 4, gadgets: [['Run', 'mobility'], ['Boom', 'damage']] });
+  me.stats.gadgets[1].buffie = { text: 'Attacks slow enemies.', fx: ['control', 'damage'] };
+  const { gadget } = loadout(me, [diver()], ctx());
+  assert.equal(gadget.pick, 'Boom');
+  assert.deepEqual(gadget.options.map((o) => o.buffie), [[], ['control']]);
+  assert.deepEqual(gadget.options[1].fx, ['damage', 'control']);
+});

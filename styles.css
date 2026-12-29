@@ -238,6 +238,8 @@ h1 { font: 800 56px/0.9 var(--font-display); text-transform: uppercase; letter-s
 .kit dd { margin: 0; display: flex; flex-wrap: wrap; gap: 5px; align-items: flex-start; }
 .opt { font-size: 13.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line); display: inline-flex; flex-direction: column; }
 .opt small { font-weight: 400; font-size: 12px; color: var(--muted); }
+.opt small.buffie { max-width: 30ch; }
+.opt small.buffie b { font-weight: 700; color: var(--ink); }
 .opt.best { border: 1.5px solid var(--plus); background: var(--plus-soft); }
 .kit em { flex-basis: 100%; font-style: normal; font-size: 13.5px; color: var(--plus); font-weight: 600; }
 .flagbtn {
@@ -259,6 +261,19 @@ h1 { font: 800 56px/0.9 var(--font-display); text-transform: uppercase; letter-s
 .journal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .journal .ghost { margin-top: 0; }
 .ghost.danger { border-color: var(--them); color: var(--them); }
+
+/* Ma tier list */
+.segmented.six { grid-template-columns: repeat(6, 1fr); gap: 6px; margin-bottom: 10px; }
+.tile.tiered { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.tier-mark { flex: none; min-width: 22px; padding: 2px 4px; border-radius: 5px; text-align: center; font-size: 16px; color: var(--muted); }
+.tile.tiered:not([data-tier=""]) { border-color: var(--ink); }
+.tile.tiered:not([data-tier=""]) .tier-mark { background: var(--ink); color: var(--paper); }
+.fold textarea {
+  width: 100%; padding: 10px; border-radius: var(--radius); border: 1.5px solid var(--line); background: var(--surface); color: var(--ink);
+  font: 16px/1.4 var(--font-body); resize: vertical;
+}
+.fold label.hint { display: block; margin-bottom: 6px; }
+.fold #retour-tiers:empty { display: none; }
 
 /* ——— Manques et bilan ——— */
 .gaps, .verdict { background: var(--surface); border: 1.5px solid var(--line); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 8px; }

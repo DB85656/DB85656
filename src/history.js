@@ -7,9 +7,6 @@ export const MAX_ENTRIES = 60;
 const LEAD = 1.5;
 // Un pick pris à ce rang ou mieux dans le classement de l'outil suit son conseil.
 const FOLLOWED = 5;
-// Les bans habituels se lisent sur les dernières drafts : la méta change.
-const RECENT = 20;
-const ENOUGH = 3;
 
 const isRank = (r) => Boolean(r) && typeof r.id === 'string' && Number.isInteger(r.rank) && r.rank >= 1;
 
@@ -94,22 +91,6 @@ const day = (at) => { const t = new Date(at); return `${t.getFullYear()}-${two(t
 const signed = (n) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toFixed(1).replace('.', ',')}`;
 const RESULT = { win: 'victoire', loss: 'défaite' };
 const nth = (n) => (n === 1 ? '1er' : `${n}e`);
-
-/**
- * Les brawlers bannis dans au moins la moitié des dernières drafts : id → { count, of }.
- * Rien tant que trop peu de drafts ont des bans notés.
- */
-export function habits(list) {
-  const recent = list.filter((e) => e.bans.length > 0).slice(0, RECENT);
-  const out = new Map();
-  if (recent.length < ENOUGH) return out;
-  const counts = new Map();
-  for (const e of recent) for (const id of new Set(e.bans)) counts.set(id, (counts.get(id) ?? 0) + 1);
-  for (const [id, count] of [...counts].sort((x, y) => y[1] - x[1])) {
-    if (count >= 2 && count * 2 >= recent.length) out.set(id, { count, of: recent.length });
-  }
-  return out;
-}
 
 /** Le journal en texte, à copier. `names` traduit les identifiants : { name, map, mode }. */
 export function report(list, names) {

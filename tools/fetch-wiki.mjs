@@ -70,6 +70,8 @@ await writeFile(new URL('../src/data/stats.js', import.meta.url), `// Fichier g�
 //   speed  vitesse de déplacement   reload secondes pour recharger une munition
 //   hit    dégâts d'un projectile   hits   projectiles par attaque
 //   fx     ce qu'apporte le gadget ou le pouvoir star (voir FX dans tags.js)
+//   buffie le Buffie qui améliore ce gadget ou ce pouvoir star : son texte et ce qu'il apporte
+//   buffies  vrai pour un brawler qui a des Buffies
 //   patch  buffs et nerfs du dernier équilibrage, hors modes à part (notes : texte du wiki)
 //   released  jour de sortie, pour un brawler sorti depuis moins de deux mois
 

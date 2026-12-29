@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TIERS, parseTiers, loadTiers, saveTiers, place } from '../src/tiers.js';
+import { TIERS, parseTiers, loadTiers, saveTiers, place, counts } from '../src/tiers.js';
 import { BRAWLERS } from '../src/data/brawlers.js';
 
 const IDS = new Set(BRAWLERS.map((b) => b.id));
 const read = (text) => parseTiers(text, BRAWLERS);
 const obj = (map) => Object.fromEntries(map);
 
-test('the tool knows five levels, best first', () => {
-  assert.deepEqual(TIERS, ['S', 'A', 'B', 'C', 'D']);
+test('the tool knows six levels, best first', () => {
+  assert.deepEqual(TIERS, ['S', 'A', 'B', 'C', 'D', 'F']);
 });
 
 test('parseTiers: one line per tier, names separated by commas', () => {
@@ -22,9 +22,9 @@ test('parseTiers: names are read whatever their case, accents, dots or dashes', 
   assert.deepEqual(obj(tiers), { mrp: 'S', rt: 'S', thunderfrogs: 'S', elprimo: 'S' });
 });
 
-test('parseTiers: "Tier S", "S tier", "S+" and "F" are understood; S+ counts as S and F as D', () => {
+test('parseTiers: "Tier S", "S tier", "S+" and "F" are understood; S+ counts as S', () => {
   const { tiers } = read('S+ tier - Hank\nTier S — Chuck\nA Tier: Bolt\nF: Shelly');
-  assert.deepEqual(obj(tiers), { hank: 'S', chuck: 'S', bolt: 'A', shelly: 'D' });
+  assert.deepEqual(obj(tiers), { hank: 'S', chuck: 'S', bolt: 'A', shelly: 'F' });
 });
 
 test('parseTiers: a tier alone on its line covers the lines that follow', () => {
@@ -83,4 +83,14 @@ test('loadTiers: damaged or foreign content gives an empty list', () => {
 test('loadTiers: a brawler that no longer exists or a level the tool does not know is dropped', () => {
   const raw = JSON.stringify({ at: '2026-12-29', list: [['hank', 'S'], ['gone', 'A'], ['bolt', 'Z'], 'x', ['chuck']] });
   assert.deepEqual(obj(loadTiers(raw, IDS).tiers), { hank: 'S' });
+});
+
+test('counts: how many brawlers sit at each level, best first, empty levels left out', () => {
+  const tiers = new Map([['hank', 'S'], ['bolt', 'C'], ['chuck', 'S'], ['shelly', 'F']]);
+  assert.deepEqual(counts(tiers), [['S', 2], ['C', 1], ['F', 1]]);
+  assert.deepEqual(counts(new Map()), []);
+});
+
+test('parseTiers: an unknown word is reported without the marks around it', () => {
+  assert.deepEqual(read('S: Hank, "Zorglub"!, (Chuk)').unknown, ['Zorglub', 'Chuk']);
 });

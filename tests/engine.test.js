@@ -300,11 +300,11 @@ test('matchup: no single duel is worth more than three points, and reasons still
 test('synergy: a second brawler in the same role is worth less than the first', () => {
   const tank = () => mk({ hp: 5, range: 1 });
   const dup = (b, allies) => pts(synergy(b, allies, ctx()), 'syn-dup');
-  assert.equal(dup(tank(), [tank()]), -1);
-  assert.equal(dup(tank(), [tank(), tank()]), -2);
-  assert.equal(dup(mk({ tags: 'lob' }), [mk({ tags: 'lob' })]), -1);
-  assert.equal(dup(mk({ tags: 'heal' }), [mk({ tags: 'heal' })]), -1);
-  assert.equal(dup(mk({ hp: 3, range: 1 }), [mk({ hp: 2, range: 1 })]), -1, 'two melee assassins');
+  assert.equal(dup(tank(), [tank()]), -1.5);
+  assert.equal(dup(tank(), [tank(), tank()]), -3);
+  assert.equal(dup(mk({ tags: 'lob' }), [mk({ tags: 'lob' })]), -1.5);
+  assert.equal(dup(mk({ tags: 'heal' }), [mk({ tags: 'heal' })]), -1.5);
+  assert.equal(dup(mk({ hp: 3, range: 1 }), [mk({ hp: 2, range: 1 })]), -1.5, 'two melee assassins');
   assert.equal(dup(mk({ range: 5 }), [mk({ range: 5 })]), 0, 'two snipers are fine');
   assert.equal(dup(tank(), [mk({ tags: 'lob' }), mk({ tags: 'heal' })]), 0);
   const named = synergy(tank(), [mk({ name: 'Rempart', hp: 5, range: 1 })], ctx()).find((r) => r.rule === 'syn-dup');
@@ -458,63 +458,14 @@ test('scorePick: two candidates with the same facts get the same score, whatever
   assert.equal(ranked[0].score, ranked[1].score);
 });
 
-// ——— Les bans habituels —————————————————————————————————————————————————
+// ——— Le journal ne règle rien ————————————————————————————————————————————
 
-test('scoreBan: a brawler banned in most of the recent drafts goes to the top, with the reason', () => {
-  const plain = mk(), usualBan = mk();
-  const usual = new Map([[usualBan.id, { count: 4, of: 4 }]]);
-  const ranked = scoreBan({ ctx: { ...ctx(), usual }, pool: [plain, usualBan] });
-  assert.equal(ranked[0].brawler, usualBan);
-  const why = ranked[0].reasons.find((r) => r.rule === 'habit');
-  assert.equal(why.pts, 3);
-  assert.equal(why.text, 'Banni dans chacune de tes 4 dernières drafts');
-  assert.ok(!ranked[1].reasons.some((r) => r.rule === 'habit'));
-});
-
-test('scoreBan: a brawler banned in every recent draft leads even where the map does not suit it', () => {
-  const sniper = mk({ range: 5, tags: 'escape' }), usualBan = mk({ range: 1 });
-  const usual = new Map([[usualBan.id, { count: 5, of: 5 }]]);
-  const c = { ...ctx('bounty', { open: 2, walls: 0 }), usual };
-  const without = scoreBan({ ctx: { ...c, usual: undefined }, pool: [sniper, usualBan, mk(), mk()] });
-  assert.ok(without[0].score - without.find((e) => e.brawler === usualBan).score > 3, 'la carte seule le classe loin derrière');
-  assert.equal(scoreBan({ ctx: c, pool: [sniper, usualBan, mk(), mk()] })[0].brawler, usualBan);
-});
-
-test('scoreBan: the habit weighs as much as its share of the drafts', () => {
-  const b = mk();
-  const usual = new Map([[b.id, { count: 3, of: 6 }]]);
-  const [line] = scoreBan({ ctx: { ...ctx(), usual }, pool: [b] });
-  const why = line.reasons.find((r) => r.rule === 'habit');
-  assert.equal(why.pts, 1.5);
-  assert.equal(why.text, 'Banni dans 3 de tes 6 dernières drafts');
-});
-
-test('scorePick: a usual ban left free is worth taking, for either side', () => {
-  const free = mk(), twin = mk();
-  const usual = new Map([[free.id, { count: 4, of: 4 }]]);
-  const ranked = scorePick({ ctx: { ...ctx(), usual }, allies: [], enemies: [], pool: [twin, free], enemyPicksLeft: 0 });
-  assert.equal(ranked[0].brawler, free);
-  const why = ranked[0].reasons.find((r) => r.rule === 'habit');
-  assert.equal(why.pts, 2);
-  assert.equal(why.text, 'Libre, alors que tes 4 dernières drafts le bannissaient toutes');
-});
-
-test('joining: the quick way to weigh a candidate gives exactly what the whole team clash gives', async () => {
-  const { clash, joining } = await import('../src/engine.js');
-  const c = { mode: 'gemGrab', map: MAP_BY_ID.get('gemGrab-mixed') };
-  let seed = 3;
-  const next = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
-  for (let round = 0; round < 40; round += 1) {
-    const picked = new Set();
-    while (picked.size < 5) picked.add(BRAWLERS[next(BRAWLERS.length)]);
-    const all = [...picked];
-    const allies = all.slice(0, round % 3), enemies = all.slice(2, 2 + 1 + (round % 3));
-    const join = joining(allies, enemies, c);
-    for (const b of BRAWLERS) {
-      if (picked.has(b)) continue;
-      assert.deepEqual(join(b), clash([...allies, b], enemies, c)[allies.length], `${b.name} avec ${allies.map((x) => x.name)} contre ${enemies.map((x) => x.name)}`);
-    }
-  }
+test('the player\'s past drafts weigh nothing: bans made before change no ranking', () => {
+  const a = mk(), b = mk({ range: 5 });
+  const usual = new Map([[a.id, { count: 4, of: 4 }]]);
+  const args = { allies: [], enemies: [], pool: [a, b], enemyPicksLeft: 0 };
+  assert.deepEqual(scorePick({ ctx: { ...ctx(), usual }, ...args }), scorePick({ ctx: ctx(), ...args }));
+  assert.deepEqual(scoreBan({ ctx: { ...ctx(), usual }, pool: [a, b] }), scoreBan({ ctx: ctx(), pool: [a, b] }));
 });
 
 // ——— Lanceurs face aux brawlers qui leur sautent dessus ————————————————
@@ -688,6 +639,7 @@ test('tier: a brawler placed in the player\'s tier list is paid by its level', (
   assert.deepEqual(at('B'), []);
   assert.deepEqual(at('C'), [{ pts: -0.5, rule: 'tier', text: 'Tier C de ta tier list' }]);
   assert.deepEqual(at('D'), [{ pts: -1, rule: 'tier', text: 'Tier D de ta tier list' }]);
+  assert.deepEqual(at('F'), [{ pts: -1.5, rule: 'tier', text: 'Tier F de ta tier list' }]);
 });
 
 test('tier: with a tier list, balance changes and releases no longer count: the list already judges them', () => {
@@ -698,13 +650,31 @@ test('tier: with a tier list, balance changes and releases no longer count: the 
   assert.equal(shape(buffed, new Map()).length, 2, 'une tier list vide ne change rien');
 });
 
-test('tier: the level weighs on picks and on bans alike', () => {
-  const strong = mk(), plain = mk();
-  const c = { ...ctx(), tiers: new Map([[strong.id, 'S']]) };
+test('tier: the level weighs on picks, and half as much again on bans: a ban targets what is strongest right now', () => {
+  const strong = mk(), plain = mk(), weak = mk();
+  const c = { ...ctx(), tiers: new Map([[strong.id, 'S'], [weak.id, 'D']]) };
   const picks = scorePick({ ctx: c, allies: [], enemies: [], pool: [plain, strong], enemyPicksLeft: 0 });
   assert.equal(picks[0].brawler, strong);
   assert.equal(picks[0].score - picks[1].score, 2);
-  const bans = scoreBan({ ctx: c, pool: [plain, strong] });
+  const bans = scoreBan({ ctx: c, pool: [plain, strong, weak] });
   assert.equal(bans[0].brawler, strong);
-  assert.ok(bans[0].reasons.some((r) => r.rule === 'tier'));
+  assert.equal(pts(bans[0].reasons, 'tier'), 3);
+  assert.equal(pts(bans.find((r) => r.brawler === weak).reasons, 'tier'), -1.5);
+});
+
+// ——— Buffies ——————————————————————————————————————————————————————————
+
+test('buffie: a brawler whose kit is upgraded by Buffies is worth a little more than its sheet says', () => {
+  const b = mk({ stats: { buffies: true } });
+  const [line] = scorePick({ ctx: ctx(), allies: [], enemies: [], pool: [b], enemyPicksLeft: 0 });
+  assert.deepEqual(line.reasons.filter((r) => r.rule === 'buffie'), [{ pts: 0.5, rule: 'buffie', text: 'A des buffies : gadgets, pouvoirs stars et hypercharge renforcés' }]);
+  const [ban] = scoreBan({ ctx: ctx(), pool: [b] });
+  assert.equal(pts(ban.reasons, 'buffie'), 0.5);
+});
+
+test('buffie: a tier list already judges Buffies, so they stop counting apart', () => {
+  const b = mk({ stats: { buffies: true } });
+  const other = mk();
+  const [line] = scorePick({ ctx: { ...ctx(), tiers: new Map([[other.id, 'S']]) }, allies: [], enemies: [], pool: [b], enemyPicksLeft: 0 });
+  assert.equal(pts(line.reasons, 'buffie'), 0);
 });

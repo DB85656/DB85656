@@ -341,7 +341,7 @@ export function synergy(b, allies, ctx) {
   const mine = role(b);
   for (const ally of allies) {
     if (mine && role(ally) === mine) {
-      out.push({ pts: -1, rule: 'syn-dup', text: `Déjà un ${mine} dans l'équipe : ${ally.name}` });
+      out.push({ pts: -1.5, rule: 'syn-dup', text: `Déjà un ${mine} dans l'équipe : ${ally.name}` });
     }
     if ((has(b, 'heal') && isTank(ally)) || (isTank(b) && has(ally, 'heal'))) {
       out.push({ pts: 1, rule: 'syn-heal', text: has(b, 'heal') ? `Soigne ${ally.name} en première ligne` : `Reçoit les soins ${de(ally.name)} en première ligne` });
@@ -413,7 +413,9 @@ const many = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 
 // Ce que vaut chaque niveau de la tier list du joueur (`ctx.tiers` : id → niveau).
 // Le niveau B est le milieu : il ne rapporte ni ne coûte rien.
-const TIER_PTS = { S: 2, A: 1, B: 0, C: -0.5, D: -1 };
+// Un ban vise ce qui est le plus fort en ce moment : le niveau y pèse moitié plus.
+const TIER_BAN = 1.5;
+const TIER_PTS = { S: 2, A: 1, B: 0, C: -0.5, D: -1, F: -1.5 };
 
 /**
  * Le niveau du brawler dans la tier list du joueur s'il en a rempli une ; sinon,
@@ -421,11 +423,11 @@ const TIER_PTS = { S: 2, A: 1, B: 0, C: -0.5, D: -1 };
  * (`stats.patch` et `stats.released`, tirés de l'historique du wiki). Un buff
  * ou un nerf ne dit que le sens du changement, pas le niveau : le poids reste petit.
  */
-export function form(b, ctx) {
+export function form(b, ctx, scale = 1) {
   // Une tier list juge déjà les équilibrages et les sorties : elle seule compte alors.
   if (ctx?.tiers?.size) {
     const tier = ctx.tiers.get(b.id);
-    const pts = TIER_PTS[tier] ?? 0;
+    const pts = (TIER_PTS[tier] ?? 0) * scale;
     return pts ? [{ pts, rule: 'tier', text: `Tier ${tier} de ta tier list` }] : [];
   }
   const out = [];
@@ -439,36 +441,13 @@ export function form(b, ctx) {
       text: `${net > 0 ? 'Renforcé' : 'Affaibli'} à l’équilibrage du ${day(p.date)} (${detail})`,
     });
   }
+  if (b.stats?.buffies) {
+    out.push({ pts: 0.5, rule: 'buffie', text: 'A des buffies : gadgets, pouvoirs stars et hypercharge renforcés' });
+  }
   if (b.stats?.released) {
     out.push({ pts: 0.5, rule: 'new', text: `Sorti le ${day(b.stats.released)} : un nouveau brawler sort souvent trop fort` });
   }
   return out;
-}
-
-// ——— Bans habituels ————————————————————————————————————————————————————
-
-// Le moteur ne lit que des capacités : il ne sait pas qu'un brawler est trop fort
-// en ce moment. Les bans des dernières drafts du joueur le lui disent
-// (`ctx.usual` : id → { count, of }).
-const HABIT_BAN = 3;
-const HABIT_PICK = 2;
-
-/**
- * La raison « ban habituel » du brawler, pesée par la part des drafts où il est
- * banni. Pour un ban, `behind` est son retard sur le meilleur ban selon la carte :
- * l'habitude le comble d'abord, car un brawler banni partout passe avant.
- */
-function habit(b, ctx, behind = null) {
-  const seen = ctx.usual?.get(b.id);
-  if (!seen) return [];
-  const { count, of } = seen;
-  const all = count === of;
-  if (behind === null) {
-    const text = all ? `Libre, alors que tes ${of} dernières drafts le bannissaient toutes` : `Libre, alors que ${count} de tes ${of} dernières drafts le bannissaient`;
-    return [{ pts: HABIT_PICK * count / of, rule: 'habit', text }];
-  }
-  const text = all ? `Banni dans chacune de tes ${of} dernières drafts` : `Banni dans ${count} de tes ${of} dernières drafts`;
-  return [{ pts: (HABIT_BAN + behind) * count / of, rule: 'habit', text }];
 }
 
 // En dessous, une raison s'afficherait « 0,0 » : elle ne dit rien.
@@ -508,7 +487,7 @@ export function scorePick({ ctx, allies, enemies, pool, enemyPicksLeft }) {
   const gapScale = allies.length / 2;
   const duels = joining(allies, enemies, ctx);
   return pool.map((b) => {
-    const reasons = [...fit(b, ctx).reasons, ...form(b, ctx), ...synergy(b, allies, ctx), ...habit(b, ctx)];
+    const reasons = [...fit(b, ctx).reasons, ...form(b, ctx), ...synergy(b, allies, ctx)];
     reasons.push(...duels(b), ...hunted(b, enemies, ctx));
     for (const g of gaps) {
       if (g.fills(b)) reasons.push({ pts: g.pts * gapScale, rule: 'gap', text: `Comble un manque : ${g.text}` });
@@ -535,7 +514,7 @@ export function scoreBan({ ctx, pool, firstPick, prize: given }) {
       : scorePick({ ctx, allies: [], enemies: [], pool, enemyPicksLeft: 3 })[0]?.brawler.id;
   const lines = pool.map((b) => {
     const others = pool.filter((o) => o.id !== b.id);
-    const reasons = [...fit(b, ctx).reasons, ...form(b, ctx)];
+    const reasons = [...fit(b, ctx).reasons, ...form(b, ctx, TIER_BAN)];
     if (others.length) {
       const mean = others.reduce((s, o) => s + matchup(b, o, ctx).score, 0) / others.length;
       // Plafonné : la carte et le mode doivent rester le premier critère d'un ban.
@@ -552,8 +531,7 @@ export function scoreBan({ ctx, pool, firstPick, prize: given }) {
     }
     return reasons;
   });
-  const best = Math.max(0, ...lines.map(sum));
-  return pool.map((b, i) => tally(b, [...lines[i], ...habit(b, ctx, best - sum(lines[i]))])).sort(byScore);
+  return pool.map((b, i) => tally(b, lines[i])).sort(byScore);
 }
 
 /**

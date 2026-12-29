@@ -166,25 +166,7 @@ test('the report shows the rank next to each of our picks, and how often the adv
   assert.doesNotMatch(report([e(1)], names), /top 5/);
 });
 
-// ——— Les bans habituels —————————————————————————————————————————————————
-
-const withBans = (at, bans) => ({ ...e(at), bans });
-
-test('habits: a brawler banned in at least half of the recent drafts is a usual ban', async () => {
-  const { habits } = await import('../src/history.js');
-  const list = [withBans(4, ['x', 'y']), withBans(3, ['x']), withBans(2, ['x', 'y']), withBans(1, ['x', 'z'])];
-  assert.deepEqual([...habits(list)], [['x', { count: 4, of: 4 }], ['y', { count: 2, of: 4 }]]);
-});
-
-test('habits: nothing is learned from fewer than three drafts, nor from drafts without bans', async () => {
-  const { habits } = await import('../src/history.js');
-  assert.equal(habits([withBans(2, ['x']), withBans(1, ['x'])]).size, 0);
-  assert.equal(habits([withBans(3, ['x']), withBans(2, ['x']), withBans(1, [])]).size, 0);
-});
-
-test('habits: only the twenty most recent drafts count', async () => {
-  const { habits } = await import('../src/history.js');
-  const recent = Array.from({ length: 20 }, (_, i) => withBans(100 - i, ['new']));
-  const list = [...recent, ...Array.from({ length: 30 }, (_, i) => withBans(50 - i, ['old']))];
-  assert.deepEqual([...habits(list).keys()], ['new']);
+test('the journal module teaches the engine nothing: it exports no habits', async () => {
+  const history = await import('../src/history.js');
+  assert.equal(history.habits, undefined);
 });

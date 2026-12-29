@@ -69,12 +69,20 @@ function quote(chunk) {
   return out.replace(/^Quote\|/, '').replace(/\s+/g, ' ').trim();
 }
 
+/** La description du Buffie d'une capacité : la citation que le modèle {{Buffie}} suit. */
+function buffieQuote(chunk) {
+  const mark = chunk.indexOf('{{Buffie|');
+  const start = mark < 0 ? -1 : chunk.lastIndexOf('{{Quote|', mark);
+  return start < 0 ? '' : quote(chunk.slice(start, mark));
+}
+
 function entries(body) {
   // Un titre de niveau 3 par capacité ; un sous-titre plus profond ferme sa description.
   return body.split(/^===(?!=)\s*/m).slice(1).map((chunk) => ({
     name: chunk.slice(0, chunk.indexOf('===')).trim(),
     // La première citation est la description donnée en jeu.
     text: quote(chunk.split(/^====/m)[0]),
+    buffie: buffieQuote(chunk.split(/^====/m)[0]),
   })).filter((e) => e.name);
 }
 
@@ -103,7 +111,7 @@ const EFFECTS = [
   ['mobility', (t) => MOVES.test(t) || (/\bmovement speed\b/i.test(t) && !SLOWS.test(t))],
   // Un soin compte s'il en reste un une fois retirée la phrase qui réduit ceux de l'adversaire.
   ['heal', (t) => HEALS.test(t.replace(ANTIHEAL, ''))],
-  ['shield', (t) => DEFENSIVE.test(t) || /\b(shield\w*|immun\w+|invulnerab\w+|untargetable)\b|\+\d+ health\b/i.test(t)],
+  ['shield', (t) => DEFENSIVE.test(t) || /\b(shield\w*|immun\w+|invulnerab\w+|untargetable|takes? no damage)\b|\+\d+ health\b/i.test(t)],
   ['control', (t) => SLOWS.test(t) || CONTROLS.test(t)],
   ['antiheal', (t) => t.search(ANTIHEAL) >= 0],
   ['vision', /\b(reveal(s|ed|ing)?|see (all )?enemies|sight|spots? enemies)\b/i],
@@ -130,7 +138,11 @@ export function stats(text) {
   // Un brawler à deux formes numérote ses champs : on lit la première.
   const get = (key) => f[key] ?? f[`${key}1`];
   const { gadgets, starPowers } = kit(text);
-  const tagged = (list) => list.map((e) => ({ name: e.name, fx: effects(e.text) }));
+  // Un Buffie améliore la capacité : on garde son texte et ce qu'il apporte.
+  const tagged = (list) => list.map((e) => ({
+    name: e.name, fx: effects(e.text), ...(e.buffie ? { buffie: { text: e.buffie, fx: effects(e.buffie) } } : {}),
+  }));
+  const buffies = [...gadgets, ...starPowers].some((e) => e.buffie);
   return {
     hp: leading(get('Health')),
     range: usefulRange(get('AttackRange')),
@@ -142,6 +154,7 @@ export function stats(text) {
     hits: leading(get('AttackBullets')) ?? 1,
     gadgets: tagged(gadgets),
     starPowers: tagged(starPowers),
+    ...(buffies ? { buffies: true } : {}),
   };
 }
 

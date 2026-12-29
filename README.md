@@ -38,9 +38,10 @@ Autour de la draft :
   journal suit d'un appareil à l'autre et Claude peut le relire sur demande.
   Chaque ligne garde le rang que l'outil donnait à nos picks : on voit si une
   défaite vient d'un conseil suivi ou d'un pick pris ailleurs.
-- **Bans habituels** : dès trois drafts notées, un brawler banni dans au moins
-  la moitié des vingt dernières passe en tête des bans, avec la raison ; s'il
-  reste libre, il est signalé comme une occasion à prendre.
+- **La tier list** (réglages, « Méta ») : elle valorise les brawlers forts en
+  ce moment sans rien changer à leurs capacités. Celle de départ est dans
+  `src/data/tierlist.js` ; on la corrige en choisissant un niveau puis en
+  touchant les brawlers, ou en collant une tier list en texte.
 
 ## Corriger ou compléter les données
 
@@ -75,22 +76,25 @@ c'est fiable dans l'ensemble, pas à 100 %. Les dégâts (de 1 à 5) et les
   n'est pas un assassin.
 - **Un contre déjà en face** : un brawler qu'un adversaire déjà choisi bat
   nettement est sa cible toute trouvée, et le paie en plus du duel.
-- **Équilibrages** (`form`) : l'historique du wiki donne les buffs et nerfs du
-  dernier équilibrage et les sorties de moins de deux mois. Le sens du
-  changement pèse un demi-point, et la fiche du brawler cite les changements.
+- **Méta** (`form`, `src/tiers.js`) : six niveaux, S +2, A +1, B 0, C −0,5,
+  D −1, F −1,5 pour un pick, moitié plus pour un ban. La tier list s'ajoute
+  aux capacités, elle ne les remplace pas.
+- **Sans tier list** : l'historique du wiki donne les buffs et nerfs du dernier
+  équilibrage, les sorties de moins de deux mois et les brawlers qui ont des
+  buffies ; chacun pèse un demi-point. La fiche cite toujours les changements.
+- **Buffies** : le wiki donne le Buffie de chaque gadget et pouvoir star. Son
+  effet s'ajoute à l'option qu'il améliore dans le conseil de gadget et de
+  pouvoir star, et la fiche en cite le texte.
 - **Duels d'équipe** (`clash`) : une même règle ne compte plein qu'une fois par
   auteur et par cible. Un plongeur ne saute que sur une cible à la fois, trois
   réponses au même adversaire font double emploi : chaque répétition vaut la
   moitié de la précédente, dans le bilan final comme dans les suggestions.
-- **Bans habituels** (`habits` dans `src/history.js`) : le moteur ne lit que des
-  capacités et ignore qu'un brawler est trop fort en ce moment ; les bans du
-  journal le lui disent.
-- **Les résultats ne règlent rien** : un match se gagne aussi manette en main.
-  Le journal note les résultats pour information ; les règles se corrigent
-  par le raisonnement, pas d'après les victoires et les défaites.
+- **Le journal ne règle rien** : ni les résultats, ni les picks, ni les bans
+  des drafts notées n'entrent dans les conseils. C'est un carnet ; les règles
+  se corrigent par le raisonnement.
 - **Carte et mode** : la portée domine sur carte ouverte, les lanceurs aiment
   les murs, le Braquage veut des dégâts sur le coffre, etc.
-- **Équipe** : un manque comblé rapporte des points, un rôle en double en coûte.
+- **Équipe** : un manque comblé rapporte des points, un rôle en double en coûte un et demi.
 - **Un coup d'avance** (`src/plan.js`) : chacun de nos meilleurs candidats paie
   la moitié de ce qu'il fait gagner à la meilleure réponse adverse, nommée
   quand elle pèse plus que le risque de contre général ; il est crédité s'il

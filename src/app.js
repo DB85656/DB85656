@@ -2,6 +2,7 @@
 
 import { BRAWLERS, BY_ID } from './data/brawlers.js';
 import { STATS_DATE } from './data/stats.js';
+import { TIER_LIST } from './data/tierlist.js';
 import { TAGS, FX } from './data/tags.js';
 import { MODES, MAPS, MAP_BY_ID, RANKED_SEASON } from './data/maps.js';
 import {
@@ -10,11 +11,12 @@ import {
 import { scorePick, scoreBan, teamGaps, verdict, day } from './engine.js';
 import { anticipate, bestPair, forecast } from './plan.js';
 import { loadout } from './loadout.js';
-import { update, loadHistory, summary, report, notes, toggleWrong, habits, MAX_ENTRIES } from './history.js';
+import { update, loadHistory, summary, report, notes, toggleWrong, MAX_ENTRIES } from './history.js';
 import { scopeFilter, nextScope, lowerFirst } from './scope.js';
 import { merge, mirror, readStore } from './sync.js';
 import { serialize, loadDraft, loadPool, placeholderId, onlyListed, keepPrevious } from './store.js';
 import { filterByName } from './search.js';
+import { TIERS, parseTiers, loadTiers, saveTiers, place, counts } from './tiers.js';
 
 const STORAGE_KEY = 'aide-draft:v1';
 const PAGE = 8;
@@ -29,6 +31,9 @@ const ALPHABETICAL = [...BRAWLERS].sort((a, b) => a.name.localeCompare(b.name, '
 const MODE_BY_ID = new Map(MODES.map((m) => [m.id, m]));
 const SIDE_NAME = { us: 'Nous', them: 'Eux' };
 
+// La tier list de départ, tant que le joueur n'a pas modifié la sienne.
+const STARTING_TIERS = parseTiers(TIER_LIST.text, BRAWLERS).tiers;
+
 const state = {
   setup: { mode: 'gemGrab', mapId: 'gemGrab-hardrockmine', firstPick: 'us' },
   draft: null,
@@ -38,6 +43,12 @@ const state = {
   // Mes brawlers, et si le classement de nos picks s'y limite : 'auto', 'mine' ou 'all'.
   pool: new Set(),
   scope: 'auto',
+  // La tier list (id → niveau), le jour où je l'ai modifiée (null : celle de départ),
+  // et le niveau que je distribue.
+  tiers: STARTING_TIERS,
+  tiersAt: null,
+  pen: 'S',
+  tiersNote: '',
   // Notes de la draft en cours et de la précédente : début, résultat, conseils signalés.
   meta: null,
   previousMeta: null,
@@ -73,6 +84,7 @@ const snapshot = () => ({
   previousMeta: state.previousMeta,
   pool: JSON.stringify([...state.pool]),
   scope: state.scope,
+  tiers: state.tiersAt ? saveTiers({ at: state.tiersAt, tiers: state.tiers }) : null,
   history: JSON.stringify(state.history),
 });
 
@@ -131,6 +143,8 @@ function restore(data) {
   // Les sauvegardes d'avant notaient seulement « mes brawlers » ou « tous ».
   state.scope = ['auto', 'mine', 'all'].includes(saved.scope) ? saved.scope : saved.mine === false ? 'all' : 'auto';
   state.history = loadHistory(saved.history, KNOWN);
+  const mine = loadTiers(saved.tiers, KNOWN.brawlerIds);
+  if (mine.at) { state.tiers = mine.tiers; state.tiersAt = mine.at; }
 }
 
 // ——— Calculs ———————————————————————————————————————————————————————————
@@ -138,17 +152,7 @@ function restore(data) {
 /** Les fiches d'une équipe qui comptent dans les calculs (sans les brawlers hors liste). */
 const squad = (ids) => onlyListed(ids).map(sheet);
 
-// Les bans habituels, lus dans le journal sans la draft en cours.
-let learned = { from: null, at: null, value: new Map() };
-function usual() {
-  const at = state.meta?.at ?? null;
-  if (learned.from !== state.history || learned.at !== at) {
-    learned = { from: state.history, at, value: habits(state.history.filter((e) => e.at !== at)) };
-  }
-  return learned.value;
-}
-
-const context = (mapId) => ({ mode: MAP_BY_ID.get(mapId).mode, map: MAP_BY_ID.get(mapId), usual: usual() });
+const context = (mapId) => ({ mode: MAP_BY_ID.get(mapId).mode, map: MAP_BY_ID.get(mapId), tiers: state.tiers });
 
 function pool(d) {
   const used = taken(d);
@@ -204,10 +208,10 @@ function analyse(d) {
   return { ranked, duo: streak(d) === 2 ? duoFor(d, ranked) : null, may };
 }
 
-// Le calcul ne change que si la draft, le filtre, ma liste ou les bans habituels changent.
+// Le calcul ne change que si la draft, le filtre, ma liste ou ma tier list changent.
 let cached = { key: null, value: null };
 function analysis(d) {
-  const key = [d, state.scope, state.pool, usual()];
+  const key = [d, state.scope, state.pool, state.tiers];
   if (!cached.key || key.some((k, i) => k !== cached.key[i])) cached = { key, value: analyse(d) };
   return cached.value;
 }
@@ -253,8 +257,9 @@ function renderSetup() {
     <li><span class="n">${i + 1}</span><span class="name">${esc(r.brawler.name)}</span><span class="why">${esc((r.reasons.find((x) => x.pts > 0) ?? r.reasons[0]).text)}</span></li>`).join('');
   $('reprendre').hidden = !state.previous;
   renderPool();
+  renderTiers();
   renderJournal();
-  $('source').textContent = `Chiffres (PV, portée, dégâts, gadgets, pouvoirs stars) et équilibrages relevés sur le wiki Brawl Stars le ${STATS_DATE.split('-').reverse().join('/')}, au niveau 1.`;
+  $('source').textContent = `Chiffres (PV, portée, dégâts, gadgets, pouvoirs stars, buffies) et équilibrages relevés sur le wiki Brawl Stars le ${STATS_DATE.split('-').reverse().join('/')}, au niveau 1.`;
 }
 
 function renderPool() {
@@ -263,6 +268,40 @@ function renderPool() {
   $('choix-pool').innerHTML = ALPHABETICAL.map((b) => `
     <button type="button" class="tile" aria-pressed="${state.pool.has(b.id)}" data-act="mine" data-id="${b.id}">${esc(b.name)}</button>`).join('');
   $('pool-vide').hidden = n === 0;
+}
+
+// Le dernier équilibrage connu des données : une tier list plus ancienne est à revoir.
+const LAST_PATCH = BRAWLERS.map((b) => b.stats?.patch?.date ?? '').sort().at(-1) || null;
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+function renderTiers() {
+  const n = state.tiers.size;
+  const whose = state.tiersAt ? `Modifiée le ${day(state.tiersAt)}` : TIER_LIST.source;
+  $('resume-tiers').textContent = n
+    ? `${whose} : ${counts(state.tiers).map(([t, k]) => `${k} ${t}`).join(', ')}`
+    : 'Aucune : l’outil s’en tient aux capacités, aux patchs et aux buffies';
+  $('choix-niveau').innerHTML = TIERS.map((t) => `
+    <button type="button" role="radio" aria-checked="${t === state.pen}" data-act="pen" data-id="${t}">${t}</button>`).join('');
+  $('choix-tiers').innerHTML = ALPHABETICAL.map((b) => {
+    const t = state.tiers.get(b.id);
+    return `<button type="button" class="tile tiered" data-tier="${t ?? ''}" data-act="tier" data-id="${b.id}">${esc(b.name)}<span class="tier-mark">${t ?? '·'}<span class="visually-hidden">${t ? ` : tier ${t}` : ' : non placé'}</span></span></button>`;
+  }).join('');
+  const stale = n > 0 && LAST_PATCH && (state.tiersAt ?? TIER_LIST.at) < LAST_PATCH;
+  $('retour-tiers').textContent = [stale ? `Un équilibrage est passé le ${day(LAST_PATCH)}, après cette tier list : pense à la revoir.` : '', state.tiersNote].filter(Boolean).join(' ');
+  $('tiers-vide').hidden = n === 0;
+  $('tiers-depart').hidden = !state.tiersAt;
+}
+
+/** Remplace ma tier list et la date du jour, puis redessine les réglages. */
+function setTiers(tiers, note = '') {
+  state.tiers = tiers;
+  state.tiersAt = today();
+  state.tiersNote = note;
+  save();
+  render();
 }
 
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
@@ -391,11 +430,13 @@ function patchNotes(b) {
 function kit(b, foes, ctx, advise) {
   const out = loadout(b, foes, ctx);
   if (!out) return '';
+  // Le texte du Buffie d'une option, tel que le wiki le donne.
+  const buffieOf = (name) => [...(b.stats.gadgets ?? []), ...(b.stats.starPowers ?? [])].find((o) => o.name === name)?.buffie?.text ?? '';
   const line = (label, choice) => (choice.options.length ? `
     <div class="kit-line">
       <dt>${label}</dt>
       <dd>
-        ${choice.options.map((o) => `<span class="opt ${advise && o.name === choice.pick ? 'best' : ''}">${esc(o.name)}${o.fx.length ? `<small>${o.fx.map((f) => FX[f]).join(', ')}</small>` : ''}</span>`).join('')}
+        ${choice.options.map((o) => `<span class="opt ${advise && o.name === choice.pick ? 'best' : ''}">${esc(o.name)}${o.fx.length ? `<small>${o.fx.map((f) => FX[f]).join(', ')}</small>` : ''}${buffieOf(o.name) ? `<small class="buffie" lang="en"><b lang="fr">Buffie</b> ${esc(buffieOf(o.name))}</small>` : ''}</span>`).join('')}
         ${advise && choice.pick ? `<em>Prends ${esc(choice.pick)} : ${esc(choice.why)}.</em>` : ''}
       </dd>
     </div>` : '');
@@ -659,6 +700,12 @@ const ACTIONS = {
     renderPool();
     document.querySelector(`#choix-pool [data-id="${id}"]`)?.focus();
   },
+  pen: (id) => { state.pen = id; renderTiers(); },
+  tier: (id) => {
+    // Un second appui avec le même niveau retire le brawler de la tier list.
+    setTiers(place(state.tiers, id, state.tiers.get(id) === state.pen ? null : state.pen));
+    document.querySelector(`#choix-tiers [data-id="${id}"]`)?.focus();
+  },
   flag: (id) => {
     const kind = state.draft.phase === 'bans' ? 'ban' : 'pick';
     state.meta = { ...state.meta, wrong: toggleWrong(state.meta.wrong, id, kind) };
@@ -739,6 +786,24 @@ function start(data) {
     commit(state.previous);
   });
   $('pool-vide').addEventListener('click', () => { state.pool = new Set(); save(); renderPool(); });
+  $('tiers-vide').addEventListener('click', () => setTiers(new Map(), 'Tier list effacée.'));
+  $('tiers-depart').addEventListener('click', () => {
+    state.tiers = STARTING_TIERS;
+    state.tiersAt = null;
+    state.tiersNote = 'Tier list de départ remise.';
+    save();
+    render();
+  });
+  $('lire-tiers').addEventListener('click', () => {
+    const { tiers, unknown } = parseTiers($('texte-tiers').value, BRAWLERS);
+    if (tiers.size === 0) {
+      state.tiersNote = 'Aucun brawler reconnu : écris un niveau par ligne, par exemple « S : Hank, Chuck ».';
+      renderTiers();
+      return;
+    }
+    const shown = unknown.slice(0, 8).join(', ');
+    setTiers(tiers, `${plural(tiers.size, 'brawler')} placé${tiers.size > 1 ? 's' : ''}.${unknown.length ? ` Non reconnu${unknown.length > 1 ? 's' : ''} : ${shown}${unknown.length > 8 ? '…' : ''}.` : ''}`);
+  });
   $('voir-plus').addEventListener('click', () => { state.limit += 12; render(); });
   $('recherche').addEventListener('input', (event) => { state.query = event.target.value; renderResults(state.draft); });
   render();

@@ -100,3 +100,23 @@ raisonnement.
 - Un brawler nettement battu par un adversaire déjà choisi paie ce duel une
   fois et demie de plus : il sera pris pour cible.
 - Les équilibrages et les sorties récentes sont lus dans l'historique du wiki.
+
+## Méta, buffies et journal (29 décembre 2026, suite)
+
+Décisions du joueur :
+
+- La méta, c'est une tier list, pas un taux de victoire (qui compte aussi les
+  parties à zéro trophée). Il a fourni la sienne en image (AshBS, décembre
+  2026) : les 111 icônes ont été comparées aux portraits du wiki, puis relues
+  rangée par rangée. Elle est la liste de départ, modifiable dans les réglages.
+- La méta valorise, elle ne change pas la mécanique : c'est une raison de plus,
+  ajoutée aux capacités. Elle pèse moitié plus sur un ban.
+- Ses propres drafts sont de bas niveau : les bans habituels appris du journal
+  sont retirés. Plus rien dans les conseils ne dépend du journal.
+- Les buffies comptent : leur effet entre dans le conseil de gadget et de
+  pouvoir star, et un brawler qui en a vaut un demi-point de plus quand
+  aucune tier list ne juge déjà sa force.
+
+Approches écartées : une tier list tirée des sites de statistiques (ils se
+contredisent et reposent sur des taux de victoire) ; une tier list qui
+remplacerait le classement par capacités.

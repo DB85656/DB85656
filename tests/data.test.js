@@ -134,3 +134,20 @@ test('a grade with no hand value and no real number yet falls back to the middle
   assert.equal(graded(null, null, gradeHp), 3);
   assert.equal(graded(null, undefined, gradeHp), 3);
 });
+
+// ——— La tier list de départ ————————————————————————————————————————————
+
+test('the starting tier list names only known brawlers and places every one of them once', async () => {
+  const { TIER_LIST } = await import('../src/data/tierlist.js');
+  const { parseTiers, counts } = await import('../src/tiers.js');
+  const { tiers, unknown } = parseTiers(TIER_LIST.text, BRAWLERS);
+  assert.deepEqual(unknown, []);
+  assert.equal(tiers.size, BRAWLERS.length);
+  assert.deepEqual(counts(tiers), [['S', 11], ['A', 28], ['B', 25], ['C', 17], ['D', 21], ['F', 9]]);
+  assert.match(TIER_LIST.at, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(TIER_LIST.source.length > 0);
+  // Chaque nom n'apparaît qu'une fois : un doublon cacherait un brawler mal lu.
+  const names = TIER_LIST.text.split('\n').flatMap((l) => l.slice(l.indexOf(':') + 1).split(',')).map((s) => s.trim()).filter(Boolean);
+  assert.equal(new Set(names).size, names.length);
+  assert.equal(names.length, BRAWLERS.length);
+});

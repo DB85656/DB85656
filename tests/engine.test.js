@@ -673,3 +673,38 @@ test('target: only the worst of those duels counts, and a duel merely lost by a 
   const [soft] = scorePick({ ctx: ctx(), allies: [], enemies: [breaker], pool: [behindWalls], enemyPicksLeft: 0 });
   assert.ok(!soft.reasons.some((r) => r.rule === 'target'));
 });
+
+// ——— La tier list du joueur ——————————————————————————————————————————————
+
+// Les raisons de forme d'un brawler, tier list comprise, telles que le classement les donne.
+const shape = (b, tiers) => scorePick({ ctx: { ...ctx(), tiers }, allies: [], enemies: [], pool: [b], enemyPicksLeft: 0 })[0]
+  .reasons.filter((r) => ['patch', 'new', 'tier'].includes(r.rule));
+
+test('tier: a brawler placed in the player\'s tier list is paid by its level', () => {
+  const b = mk();
+  const at = (tier) => shape(b, new Map([[b.id, tier]]));
+  assert.deepEqual(at('S'), [{ pts: 2, rule: 'tier', text: 'Tier S de ta tier list' }]);
+  assert.deepEqual(at('A'), [{ pts: 1, rule: 'tier', text: 'Tier A de ta tier list' }]);
+  assert.deepEqual(at('B'), []);
+  assert.deepEqual(at('C'), [{ pts: -0.5, rule: 'tier', text: 'Tier C de ta tier list' }]);
+  assert.deepEqual(at('D'), [{ pts: -1, rule: 'tier', text: 'Tier D de ta tier list' }]);
+});
+
+test('tier: with a tier list, balance changes and releases no longer count: the list already judges them', () => {
+  const buffed = mk({ stats: { patch: { date: '2026-11-03', buffs: 2, nerfs: 0, notes: [] }, released: '2026-12-12' } });
+  const other = mk();
+  assert.equal(shape(buffed).length, 2);
+  assert.deepEqual(shape(buffed, new Map([[other.id, 'S']])), []);
+  assert.equal(shape(buffed, new Map()).length, 2, 'une tier list vide ne change rien');
+});
+
+test('tier: the level weighs on picks and on bans alike', () => {
+  const strong = mk(), plain = mk();
+  const c = { ...ctx(), tiers: new Map([[strong.id, 'S']]) };
+  const picks = scorePick({ ctx: c, allies: [], enemies: [], pool: [plain, strong], enemyPicksLeft: 0 });
+  assert.equal(picks[0].brawler, strong);
+  assert.equal(picks[0].score - picks[1].score, 2);
+  const bans = scoreBan({ ctx: c, pool: [plain, strong] });
+  assert.equal(bans[0].brawler, strong);
+  assert.ok(bans[0].reasons.some((r) => r.rule === 'tier'));
+});

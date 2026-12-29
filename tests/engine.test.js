@@ -395,7 +395,7 @@ test('fit: shots that bounce are not blocked by walls, even at very long range',
 
 test('verdict: one diver cannot jump three targets at once: full, then half, then a quarter', async () => {
   const { verdict } = await import('../src/engine.js');
-  const diver = mk({ dmg: 4, tags: 'dash burst' });
+  const diver = mk({ range: 2, dmg: 4, tags: 'dash burst' });
   const us = [mk({ hp: 2 }), mk({ hp: 2 }), mk({ hp: 2 })];
   const v = verdict({ ctx: ctx(), us, them: [diver] });
   assert.deepEqual(v.duels.map((d) => d.score).sort((x, y) => x - y), [-2, -1, -0.5]);
@@ -438,13 +438,13 @@ test('scorePick: a second answer to the same enemy is worth half of the first', 
 
 test('scorePick: a diver is not paid in full for every fragile enemy', () => {
   const enemies = [mk({ hp: 2 }), mk({ hp: 2 }), mk({ hp: 2 })];
-  const diver = mk({ dmg: 4, tags: 'dash burst' });
+  const diver = mk({ range: 2, dmg: 4, tags: 'dash burst' });
   const [line] = scorePick({ ctx: ctx(), allies: [], enemies, pool: [diver], enemyPicksLeft: 0 });
   assert.equal(pts(line.reasons, 'dive'), 3.5);
 });
 
 test('scorePick: joining a teammate already under the same threat costs half', () => {
-  const diver = mk({ dmg: 4, tags: 'dash burst' });
+  const diver = mk({ range: 2, dmg: 4, tags: 'dash burst' });
   const ally = mk({ hp: 2 }), candidate = mk({ hp: 2 });
   const [line] = scorePick({ ctx: ctx(), allies: [ally], enemies: [diver], pool: [candidate], enemyPicksLeft: 0 });
   assert.equal(pts(line.reasons, 'dive'), -1);
@@ -515,4 +515,161 @@ test('joining: the quick way to weigh a candidate gives exactly what the whole t
       assert.deepEqual(join(b), clash([...allies, b], enemies, c)[allies.length], `${b.name} avec ${allies.map((x) => x.name)} contre ${enemies.map((x) => x.name)}`);
     }
   }
+});
+
+// ——— Lanceurs face aux brawlers qui leur sautent dessus ————————————————
+
+test('pounce: a brawler that jumps into melee beats a thrower, whatever its health', () => {
+  const jumper = mk({ range: 1, tags: 'dash' });
+  const thrower = mk({ hp: 3, range: 4, tags: 'lob' });
+  const [r] = threat(jumper, thrower, ctx()).filter((x) => x.rule === 'pounce');
+  assert.equal(r.pts, 2.5);
+  assert.match(r.text, new RegExp(`^Saute sur ${thrower.name}, sans défense de près$`));
+  assert.match(r.against, new RegExp(`^${jumper.name} lui saute dessus : sans défense de près$`));
+  assert.equal(pts(threat(mk({ range: 4, dmg: 4, tags: 'dash' }), thrower, ctx()), 'pounce'), 2.5, 'un plongeur à distance aussi');
+  assert.equal(pts(threat(mk({ range: 1 }), thrower, ctx()), 'pounce'), 0, 'sans saut, il faut encore arriver');
+  assert.equal(pts(threat(jumper, mk({ hp: 3, range: 4 }), ctx()), 'pounce'), 0, 'seulement contre un lanceur');
+});
+
+test('pounce: a thrower with a stun, a knockback or a way out is still caught, but less', () => {
+  const jumper = mk({ range: 1, tags: 'dash' });
+  for (const tag of ['stun', 'knockback', 'escape', 'dash']) {
+    assert.equal(pts(threat(jumper, mk({ range: 4, tags: `lob ${tag}` }), ctx()), 'pounce'), 1.5, tag);
+  }
+  assert.equal(pts(threat(jumper, mk({ range: 4, tags: 'lob slow' }), ctx()), 'pounce'), 2.5, 'un ralentissement n’arrête pas un saut');
+});
+
+test('pounce replaces dive against a thrower: the same jump is not counted twice', () => {
+  const diver = mk({ range: 1, dmg: 4, tags: 'dash burst' });
+  const thrower = mk({ hp: 1, range: 4, tags: 'lob' });
+  assert.deepEqual(rules(threat(diver, thrower, ctx())).filter((r) => ['dive', 'pounce'].includes(r)), ['pounce']);
+});
+
+test('dive: a slow does not stop a jump, a stun does', () => {
+  const diver = mk({ range: 2, dmg: 4, tags: 'dash burst' });
+  assert.equal(pts(threat(diver, mk({ hp: 2, tags: 'slow' }), ctx()), 'dive'), 2);
+  assert.equal(pts(threat(diver, mk({ hp: 2, tags: 'stun' }), ctx()), 'dive'), 1);
+});
+
+test('peel: a slow stops a brawler that walks in, not one that jumps in', () => {
+  const slower = mk({ tags: 'slow' }), stunner = mk({ tags: 'stun' });
+  const walker = mk({ range: 1 }), jumper = mk({ range: 1, tags: 'dash' });
+  assert.equal(pts(threat(slower, walker, ctx()), 'peel'), 1.5);
+  assert.equal(pts(threat(slower, jumper, ctx()), 'peel'), 0);
+  assert.equal(pts(threat(stunner, jumper, ctx()), 'peel'), 1.5);
+});
+
+test('outrange: a thrower does not keep a mobile brawler away with slow, arcing shots', () => {
+  const thrower = mk({ range: 4, tags: 'lob' });
+  assert.equal(pts(threat(thrower, mk({ range: 1, tags: 'dash' }), ctx()), 'outrange'), 0);
+  assert.equal(pts(threat(thrower, mk({ range: 1 }), ctx()), 'outrange'), 1.5);
+});
+
+test('real data: no thrower wins its duel against Edgar', () => {
+  const edgar = BRAWLERS.find((b) => b.id === 'edgar');
+  const c = { mode: 'hotZone', map: MAP_BY_ID.get('hotZone-openbusiness') };
+  for (const b of BRAWLERS.filter((x) => x.tags.includes('lob'))) {
+    assert.ok(matchup(b, edgar, c).score <= 0, `${b.name} : ${matchup(b, edgar, c).score}`);
+  }
+});
+
+test('real data: with a melee jumper in their team, throwers are not what the tool pushes', () => {
+  const lob = (b) => b.tags.includes('lob');
+  const jumpers = BRAWLERS.filter((b) => b.range <= 2 && (b.tags.includes('dash') || b.tags.includes('invis')));
+  let seed = 11;
+  const next = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  let slots = 0, throwers = 0, first = 0, cases = 0;
+  for (const map of [...MAP_BY_ID.values()].filter((m) => m.ranked)) {
+    for (let k = 0; k < 10; k += 1) {
+      const jumper = jumpers[next(jumpers.length)];
+      const rest = BRAWLERS.filter((b) => b !== jumper);
+      const drawn = new Set();
+      while (drawn.size < 4) drawn.add(rest[next(rest.length)]);
+      const [e1, e2, a1, a2] = drawn;
+      const pool = rest.filter((b) => !drawn.has(b));
+      const ranked = scorePick({ ctx: { mode: map.mode, map }, allies: [a1, a2], enemies: [jumper, e1, e2], pool, enemyPicksLeft: 0 });
+      cases += 1; slots += 5; throwers += ranked.slice(0, 5).filter((e) => lob(e.brawler)).length; first += lob(ranked[0].brawler) ? 1 : 0;
+    }
+  }
+  const share = BRAWLERS.filter(lob).length / BRAWLERS.length;
+  assert.ok(throwers / slots <= share, `lanceurs : ${(100 * throwers / slots).toFixed(0)} % des top 5, pour ${(100 * share).toFixed(0)} % des brawlers`);
+  assert.ok(first / cases <= share, `lanceur en tête dans ${first} cas sur ${cases}`);
+});
+
+// ——— Équilibrages et sorties ————————————————————————————————————————————
+
+const patched = (buffs, nerfs, date = '2026-11-03') => mk({ stats: { patch: { date, buffs, nerfs, notes: [] } } });
+const form = (b) => scorePick({ ctx: ctx(), allies: [], enemies: [], pool: [b], enemyPicksLeft: 0 })[0].reasons.filter((r) => ['patch', 'new'].includes(r.rule));
+
+test('patch: a brawler buffed at the last balance change gains a little, a nerfed one loses a little', () => {
+  assert.deepEqual(form(patched(1, 0)), [{ pts: 0.5, rule: 'patch', text: 'Renforcé à l’équilibrage du 3 novembre (1 buff)' }]);
+  assert.deepEqual(form(patched(0, 3, '2026-11-11')), [{ pts: -0.5, rule: 'patch', text: 'Affaibli à l’équilibrage du 11 novembre (3 nerfs)' }]);
+  assert.deepEqual(form(patched(3, 1, '2026-12-01')), [{ pts: 0.5, rule: 'patch', text: 'Renforcé à l’équilibrage du 1er décembre (3 buffs, 1 nerf)' }]);
+});
+
+test('patch: as many buffs as nerfs say nothing, and neither does a sheet without history', () => {
+  assert.deepEqual(form(patched(2, 2)), []);
+  assert.deepEqual(form(mk()), []);
+  assert.deepEqual(form(mk({ stats: { hp: 3000 } })), []);
+});
+
+test('new: a brawler just released is worth more, because new brawlers tend to come out strong', () => {
+  assert.deepEqual(form(mk({ stats: { released: '2026-11-11' } })), [{ pts: 0.5, rule: 'new', text: 'Sorti le 11 novembre : un nouveau brawler sort souvent trop fort' }]);
+});
+
+test('patch and new also weigh on bans', () => {
+  const buffed = patched(2, 0), plain = mk(), fresh = mk({ stats: { released: '2026-12-12' } });
+  const ranked = scoreBan({ ctx: ctx(), pool: [plain, buffed, fresh] });
+  assert.deepEqual(ranked.map((e) => e.brawler), [buffed, fresh, plain]);
+});
+
+test('real data: every stored balance change is dated and counted', () => {
+  let touched = 0;
+  for (const b of BRAWLERS) {
+    const p = b.stats?.patch;
+    if (b.stats?.released) assert.match(b.stats.released, /^20\d\d-\d\d-\d\d$/, b.name);
+    if (!p) continue;
+    touched += 1;
+    assert.match(p.date, /^20\d\d-\d\d-\d\d$/, b.name);
+    assert.ok(p.buffs + p.nerfs >= 1 && p.notes.length >= 1 && p.notes.length <= p.buffs + p.nerfs, b.name);
+    assert.ok(p.notes.every((n) => ['buff', 'nerf'].includes(n.kind) && n.text.length > 0 && n.text.length <= 200), b.name);
+  }
+  assert.ok(touched > 0, 'aucun équilibrage dans les données');
+});
+
+test('cover: breaking walls does nothing against a brawler that jumps in rather than walking behind cover', () => {
+  const breaker = mk({ tags: 'wallbreak' });
+  assert.equal(pts(threat(breaker, mk({ range: 1 }), ctx()), 'cover'), 1);
+  assert.equal(pts(threat(breaker, mk({ range: 1, tags: 'dash' }), ctx()), 'cover'), 0);
+  assert.equal(pts(threat(breaker, mk({ range: 4, tags: 'lob dash' }), ctx()), 'cover'), 1, 'un lanceur a toujours besoin de ses murs');
+});
+
+test('dive: a ranged brawler with a dash finishes a fragile target, but is no assassin: half the points', () => {
+  const fragile = mk({ hp: 2, range: 4 });
+  assert.equal(pts(threat(mk({ range: 1, dmg: 4, tags: 'dash' }), fragile, ctx()), 'dive'), 2);
+  assert.equal(pts(threat(mk({ range: 2, dmg: 4, tags: 'dash' }), fragile, ctx()), 'dive'), 2);
+  assert.equal(pts(threat(mk({ range: 4, dmg: 4, tags: 'dash' }), fragile, ctx()), 'dive'), 1);
+  assert.equal(pts(threat(mk({ range: 4, dmg: 4, tags: 'dash' }), mk({ hp: 2, range: 4, tags: 'escape' }), ctx()), 'dive'), 0.5);
+  assert.equal(pts(threat(mk({ range: 4, dmg: 4, tags: 'invis' }), fragile, ctx()), 'dive'), 2, 'invisible, il arrive au contact sans être vu');
+});
+
+// ——— Un contre déjà en face ————————————————————————————————————————————
+
+test('target: a pick that an enemy already there clearly beats is their designated target', () => {
+  const jumper = mk({ range: 1, tags: 'dash' });
+  const thrower = mk({ range: 4, tags: 'lob' });
+  const [line] = scorePick({ ctx: ctx(), allies: [], enemies: [jumper], pool: [thrower], enemyPicksLeft: 0 });
+  const why = line.reasons.find((r) => r.rule === 'target');
+  assert.equal(why.pts, -0.75 * 2.5);
+  assert.equal(why.text, `Cible toute trouvée pour ${jumper.name}, déjà dans leur équipe`);
+});
+
+test('target: only the worst of those duels counts, and a duel merely lost by a little does not', () => {
+  const jumper = mk({ range: 1, tags: 'dash' }), other = mk({ range: 1, tags: 'dash' });
+  const thrower = mk({ range: 4, tags: 'lob' });
+  const [line] = scorePick({ ctx: ctx(), allies: [], enemies: [jumper, other], pool: [thrower], enemyPicksLeft: 0 });
+  assert.equal(line.reasons.filter((r) => r.rule === 'target').length, 1);
+  const breaker = mk({ tags: 'wallbreak' }), behindWalls = mk({ range: 2 }); // un point de retard seulement
+  const [soft] = scorePick({ ctx: ctx(), allies: [], enemies: [breaker], pool: [behindWalls], enemyPicksLeft: 0 });
+  assert.ok(!soft.reasons.some((r) => r.rule === 'target'));
 });

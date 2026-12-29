@@ -7,7 +7,7 @@
 
 import { writeFile } from 'node:fs/promises';
 import { BRAWLERS } from '../src/data/brawlers.js';
-import { stats } from './wiki.js';
+import { stats, history, lastBalance, balance, released } from './wiki.js';
 
 const API = 'https://brawlstars.fandom.com/api.php';
 const BATCH = 20;
@@ -33,16 +33,33 @@ async function pages(titles) {
   return out;
 }
 
+// Un équilibrage et ses correctifs s'étalent sur quelques semaines : on les lit ensemble.
+const WAVE_DAYS = 21;
+// Un brawler reste « nouveau » deux mois.
+const NEW_DAYS = 60;
+const NOTES = 6;
+const daysBefore = (date, n) => new Date(Date.parse(date) - n * 864e5).toISOString().slice(0, 10);
+const today = new Date().toISOString().slice(0, 10);
+
 const result = {};
+const past = {};
 const missing = [];
 for (let i = 0; i < BRAWLERS.length; i += BATCH) {
   const group = BRAWLERS.slice(i, i + BATCH);
   const texts = await pages(group.map((b) => b.name));
   for (const b of group) {
     const s = texts.has(b.name) ? stats(texts.get(b.name)) : null;
-    if (s) result[b.id] = s; else missing.push(b.name);
+    if (s) { result[b.id] = s; past[b.id] = history(texts.get(b.name)); } else missing.push(b.name);
   }
   if (i + BATCH < BRAWLERS.length) await sleep(1000);
+}
+
+const last = lastBalance(Object.values(past));
+for (const [id, entries] of Object.entries(past)) {
+  const patch = last ? balance(entries, daysBefore(last, WAVE_DAYS)) : null;
+  if (patch) result[id].patch = { ...patch, notes: patch.notes.slice(0, NOTES).map((n) => ({ ...n, text: n.text.slice(0, 200) })) };
+  const out = released(entries);
+  if (out && out >= daysBefore(today, NEW_DAYS)) result[id].released = out;
 }
 
 const lines = Object.keys(result).sort().map((id) => `  ${JSON.stringify(id)}: ${JSON.stringify(result[id])},`);
@@ -53,6 +70,8 @@ await writeFile(new URL('../src/data/stats.js', import.meta.url), `// Fichier g�
 //   speed  vitesse de déplacement   reload secondes pour recharger une munition
 //   hit    dégâts d'un projectile   hits   projectiles par attaque
 //   fx     ce qu'apporte le gadget ou le pouvoir star (voir FX dans tags.js)
+//   patch  buffs et nerfs du dernier équilibrage, hors modes à part (notes : texte du wiki)
+//   released  jour de sortie, pour un brawler sorti depuis moins de deux mois
 
 export const STATS_DATE = ${JSON.stringify(new Date().toISOString().slice(0, 10))};
 
@@ -60,4 +79,5 @@ export const STATS = {
 ${lines.join('\n')}
 };
 `);
+console.log(`Dernier équilibrage : ${last ?? 'inconnu'}. ${Object.values(result).filter((r) => r.patch).length} brawlers touchés, ${Object.values(result).filter((r) => r.released).length} sortis depuis moins de ${NEW_DAYS} jours.`);
 console.log(`${Object.keys(result).length} fiches écrites.${missing.length ? ` Sans page : ${missing.join(', ')}.` : ''}`);

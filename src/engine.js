@@ -11,6 +11,9 @@ const de = (name) => (/^[aeiouàâéèêîôû]/i.test(name) ? `d'${name}` : `de
 
 const CONTROL = ['stun', 'knockback', 'slow'];
 const MOBILITY = ['dash', 'fast', 'invis'];
+// Ce qui arrête ou esquive un saut : un ralentissement n'y suffit pas.
+const STOPS_A_JUMP = ['stun', 'knockback'];
+const jumps = (b) => has(b, 'dash', 'invis');
 
 // Un duel, même à sens unique, ne pèse jamais plus que cela dans un classement.
 const DUEL_CAP = 3;
@@ -27,6 +30,8 @@ const DUEL_RULES = [
     rule: 'outrange',
     pts: (a, b, map) => {
       if (a.range - b.range < 2) return 0;
+      // Des tirs en cloche, lents : une cible mobile les esquive en approchant.
+      if (has(a, 'lob') && has(b, ...MOBILITY)) return 0;
       const base = 1 + 0.5 * map.open;
       return has(b, ...MOBILITY) ? base / 2 : base;
     },
@@ -36,12 +41,26 @@ const DUEL_RULES = [
   {
     rule: 'dive',
     pts: (a, b) => {
-      if (!has(a, 'dash', 'invis') || !(a.dmg >= 4 || has(a, 'burst'))) return 0;
-      if (b.hp > 2 || b.range < 3) return 0;
-      return has(b, ...CONTROL, 'escape') ? 1 : 2;
+      if (!jumps(a) || !(a.dmg >= 4 || has(a, 'burst'))) return 0;
+      if (b.hp > 2 || b.range < 3 || has(b, 'lob')) return 0;
+      const base = has(b, ...STOPS_A_JUMP, 'escape') ? 1 : 2;
+      // Un tireur qui a un dash achève une cible fragile, mais ce n'est pas un assassin :
+      // au contact il ne frappe pas plus fort. L'invisible, lui, arrive sans être vu.
+      return a.range >= 3 && !has(a, 'invis') ? base / 2 : base;
     },
     act: (y) => `plonge sur ${y}, trop fragile`,
     suffer: (x) => `${x} lui saute dessus`,
+  },
+  {
+    // Un lanceur tire lentement et en cloche : au contact il ne touche plus rien,
+    // quels que soient ses PV. Il suffit d'arriver sur lui.
+    rule: 'pounce',
+    pts: (a, b) => {
+      if (!has(b, 'lob') || !jumps(a) || !(a.range <= 2 || a.dmg >= 4 || has(a, 'burst'))) return 0;
+      return has(b, ...STOPS_A_JUMP, 'escape', 'dash') ? 1.5 : 2.5;
+    },
+    act: (y) => `saute sur ${y}, sans défense de près`,
+    suffer: (x) => `${x} lui saute dessus : sans défense de près`,
   },
   {
     rule: 'lob',
@@ -77,7 +96,8 @@ const DUEL_RULES = [
   },
   {
     rule: 'peel',
-    pts: (a, b) => (has(a, ...CONTROL) && b.range <= 2 ? 1.5 : 0),
+    // Un ralentissement gêne celui qui marche, pas celui qui saute.
+    pts: (a, b) => (b.range <= 2 && has(a, ...(jumps(b) ? STOPS_A_JUMP : CONTROL)) ? 1.5 : 0),
     act: (y) => `stoppe les approches ${de(y)}`,
     suffer: (x) => `${x} stoppe ses approches`,
   },
@@ -103,7 +123,8 @@ const DUEL_RULES = [
     rule: 'cover',
     pts: (a, b, map) => {
       if (!has(a, 'wallbreak')) return 0;
-      return has(b, 'lob') || (b.range <= 2 && map.walls >= 1) ? 1 : 0;
+      // Celui qui saute au contact n'a pas besoin de murs pour approcher.
+      return has(b, 'lob') || (b.range <= 2 && map.walls >= 1 && !jumps(b)) ? 1 : 0;
     },
     act: (y) => `casse les murs qui abritent ${y}`,
     suffer: (x) => `${x} casse ses abris`,
@@ -380,6 +401,39 @@ export function exposure(b, pool, ctx) {
   return { score: Math.max(0, -mean), counters: worst.filter((w) => w.s < 0).map((w) => w.o) };
 }
 
+// ——— Équilibrages et sorties ———————————————————————————————————————————
+
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+/** « 2026-11-03 » → « 3 novembre ». */
+export const day = (date) => {
+  const [, m, d] = date.split('-').map(Number);
+  return `${d === 1 ? '1er' : d} ${MONTHS[m - 1]}`;
+};
+const many = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
+
+/**
+ * Ce que le dernier équilibrage et une sortie récente disent du brawler
+ * (`stats.patch` et `stats.released`, tirés de l'historique du wiki). Un buff
+ * ou un nerf ne dit que le sens du changement, pas le niveau : le poids reste petit.
+ */
+export function form(b) {
+  const out = [];
+  const p = b.stats?.patch;
+  const net = p ? p.buffs - p.nerfs : 0;
+  if (net !== 0) {
+    const detail = [p.buffs && many(p.buffs, 'buff'), p.nerfs && many(p.nerfs, 'nerf')].filter(Boolean).join(', ');
+    out.push({
+      pts: Math.sign(net) * 0.5,
+      rule: 'patch',
+      text: `${net > 0 ? 'Renforcé' : 'Affaibli'} à l’équilibrage du ${day(p.date)} (${detail})`,
+    });
+  }
+  if (b.stats?.released) {
+    out.push({ pts: 0.5, rule: 'new', text: `Sorti le ${day(b.stats.released)} : un nouveau brawler sort souvent trop fort` });
+  }
+  return out;
+}
+
 // ——— Bans habituels ————————————————————————————————————————————————————
 
 // Le moteur ne lit que des capacités : il ne sait pas qu'un brawler est trop fort
@@ -411,6 +465,20 @@ const SHOWN = 0.05;
 
 const NEUTRAL = { pts: 0, rule: 'neutral', text: 'Ni atout ni défaut marqué ici' };
 
+// Un duel perdu d'au moins autant face à un adversaire déjà choisi : il nous prendra pour cible.
+const CLEARLY_LOST = -1.5;
+const TARGET = 0.75;
+
+/** Ce que coûte de choisir un brawler qu'un adversaire déjà en face bat nettement. */
+function hunted(b, enemies, ctx) {
+  let worst = null;
+  for (const e of enemies) {
+    const s = matchup(b, e, ctx).score;
+    if (s <= CLEARLY_LOST && (!worst || s < worst.s)) worst = { e, s };
+  }
+  return worst ? [{ pts: TARGET * worst.s, rule: 'target', text: `Cible toute trouvée pour ${worst.e.name}, déjà dans leur équipe`, vs: worst.e.id }] : [];
+}
+
 /** Une ligne de classement : les raisons qui comptent, triées, et leur somme. */
 export function tally(brawler, reasons) {
   const kept = reasons.filter((r) => Math.abs(r.pts) >= SHOWN).sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
@@ -429,8 +497,8 @@ export function scorePick({ ctx, allies, enemies, pool, enemyPicksLeft }) {
   const gapScale = allies.length / 2;
   const duels = joining(allies, enemies, ctx);
   return pool.map((b) => {
-    const reasons = [...fit(b, ctx).reasons, ...synergy(b, allies, ctx), ...habit(b, ctx)];
-    reasons.push(...duels(b));
+    const reasons = [...fit(b, ctx).reasons, ...form(b), ...synergy(b, allies, ctx), ...habit(b, ctx)];
+    reasons.push(...duels(b), ...hunted(b, enemies, ctx));
     for (const g of gaps) {
       if (g.fills(b)) reasons.push({ pts: g.pts * gapScale, rule: 'gap', text: `Comble un manque : ${g.text}` });
     }
@@ -456,7 +524,7 @@ export function scoreBan({ ctx, pool, firstPick, prize: given }) {
       : scorePick({ ctx, allies: [], enemies: [], pool, enemyPicksLeft: 3 })[0]?.brawler.id;
   const lines = pool.map((b) => {
     const others = pool.filter((o) => o.id !== b.id);
-    const reasons = [...fit(b, ctx).reasons];
+    const reasons = [...fit(b, ctx).reasons, ...form(b)];
     if (others.length) {
       const mean = others.reduce((s, o) => s + matchup(b, o, ctx).score, 0) / others.length;
       // Plafonné : la carte et le mode doivent rester le premier critère d'un ban.

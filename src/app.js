@@ -7,7 +7,7 @@ import { MODES, MAPS, MAP_BY_ID, RANKED_SEASON } from './data/maps.js';
 import {
   createDraft, enter, startPicks, undo, turn, taken, picksLeft, streak, MAX_BANS,
 } from './draft.js';
-import { scorePick, scoreBan, teamGaps, verdict } from './engine.js';
+import { scorePick, scoreBan, teamGaps, verdict, day } from './engine.js';
 import { anticipate, bestPair, forecast } from './plan.js';
 import { loadout } from './loadout.js';
 import { update, loadHistory, summary, report, notes, toggleWrong, habits, MAX_ENTRIES } from './history.js';
@@ -254,7 +254,7 @@ function renderSetup() {
   $('reprendre').hidden = !state.previous;
   renderPool();
   renderJournal();
-  $('source').textContent = `Chiffres (PV, portée, dégâts, gadgets, pouvoirs stars) relevés sur le wiki Brawl Stars le ${STATS_DATE.split('-').reverse().join('/')}, au niveau 1.`;
+  $('source').textContent = `Chiffres (PV, portée, dégâts, gadgets, pouvoirs stars) et équilibrages relevés sur le wiki Brawl Stars le ${STATS_DATE.split('-').reverse().join('/')}, au niveau 1.`;
 }
 
 function renderPool() {
@@ -289,6 +289,7 @@ function renderJournal() {
       ${s.followed.of ? `<li>Nos picks pris dans le top 5 de l’outil : ${s.followed.top} sur ${s.followed.of}</li>` : ''}
       ${s.flagged ? `<li>${plural(s.flagged, 'conseil')} signalé${s.flagged > 1 ? 's' : ''} comme faux</li>` : ''}
     </ul>
+    <p class="hint">Un match se gagne aussi manette en main : le résultat ne juge pas la draft à lui seul, et les conseils ne sont pas réglés dessus.</p>
     ${copy}
     <button type="button" class="ghost" data-act="journal-open" aria-expanded="${state.journalOpen}">${state.journalOpen ? 'Masquer le journal' : 'Voir le journal à copier'}</button>
     ${state.journalOpen ? `
@@ -370,6 +371,19 @@ function numbers(b) {
   return `<p class="numbers">${parts.join(' · ')}</p>`;
 }
 
+/** Ce que le dernier équilibrage a changé pour ce brawler : le texte du wiki, en anglais. */
+function patchNotes(b) {
+  const p = b.stats?.patch;
+  if (!p) return '';
+  const more = p.buffs + p.nerfs - p.notes.length;
+  return `
+    <p class="patch-title">Équilibrage du ${day(p.date)}</p>
+    <ul class="patch" lang="en">
+      ${p.notes.map((n) => `<li class="${n.kind === 'buff' ? 'plus' : 'minus'}"><span class="pts">${n.kind === 'buff' ? 'Buff' : 'Nerf'}</span><span>${esc(n.text)}</span></li>`).join('')}
+    </ul>
+    ${more > 0 ? `<p class="hint">Et ${more} autre${more > 1 ? 's' : ''} changement${more > 1 ? 's' : ''}.</p>` : ''}`;
+}
+
 /**
  * Gadgets et pouvoirs stars. Avec `advise` (un brawler que notre équipe peut
  * prendre), celui qui répond le mieux à `foes` est conseillé.
@@ -405,6 +419,7 @@ function detail(r, d) {
         <dt>Dégâts</dt><dd>${pips(b.dmg)} ${DMG[b.dmg]}</dd>
       </dl>
       ${numbers(b)}
+      ${patchNotes(b)}
       ${b.tags.length ? `<ul class="taglist">${b.tags.map((t) => `<li>${esc(TAGS[t])}</li>`).join('')}</ul>` : ''}
       ${kit(b, ours ? squad(d.them) : [], context(d.mapId), ours)}
       ${side === 'them' ? '' : `<button type="button" class="flagbtn" data-act="flag" data-id="${b.id}" aria-pressed="${Boolean(flagged)}">${flagged ? 'Signalé comme faux · annuler' : 'Ce conseil me paraît faux'}</button>`}

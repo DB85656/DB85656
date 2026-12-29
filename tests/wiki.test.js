@@ -240,3 +240,62 @@ test('leading takes the first of several values separated by commas', () => {
   assert.equal(leading('420,560,700'), 420);
   assert.equal(leading('1,160'), 1160);
 });
+
+// ——— Équilibrages ———————————————————————————————————————————————————————
+// Extraits tels que le wiki les écrit (pages Edgar, Thunder Frogs, 8-Bit).
+
+const HISTORY = `==Tips==
+*Not a change.
+
+==History==
+*19/12/20:
+**{{Balance|Neutral|Edgar was added to the game and was available for every user to claim for free until 07/01/21.}}
+* 15/03/21:
+**{{Balance|Nerf|Edgar's health was decreased to 2800 (from 3000).}}
+*03/11/26:
+**{{Balance|Buff|Edgar's main attack healing was increased to 35% (from 25%).}}
+**{{Balance|Nerf|8-Bit's level up reload speed boost was decreased to 1% (from 1,5%) in Brawl Arena.}}
+**{{Balance|Nerf|Its damage in [[Showdown]] was decreased.}}
+*11/11/26:
+**{{Balance|Nerf|Thunder Frogs' Soothing Shock Gadget healing was decreased to 2400 (from 3200).}}
+**{{Balance|Neutral|Thunder Frogs could be unlocked early from [[Brawl Boxes|Thunder Frogs Boxes]], or from the {{Link|Supercell Store}}.}}
+
+==Cosmetics==
+*01/01/27:
+**{{Balance|Buff|Not history.}}
+`;
+
+test('history reads the dated balance changes of a page, in order, and nothing outside the section', async () => {
+  const { history } = await import('../tools/wiki.js');
+  const got = history(HISTORY);
+  assert.deepEqual(got.map((e) => `${e.date} ${e.kind}`), [
+    '2020-12-19 neutral', '2021-03-15 nerf', '2026-11-03 buff', '2026-11-03 nerf', '2026-11-03 nerf', '2026-11-11 nerf', '2026-11-11 neutral',
+  ]);
+  assert.equal(got[1].text, "Edgar's health was decreased to 2800 (from 3000).");
+  assert.equal(got[6].text, 'Thunder Frogs could be unlocked early from Thunder Frogs Boxes, or from the Supercell Store.');
+  assert.deepEqual(history('No such section'), []);
+});
+
+test('balance keeps the buffs and nerfs since a date, without those of other game modes', async () => {
+  const { history, balance } = await import('../tools/wiki.js');
+  assert.deepEqual(balance(history(HISTORY), '2026-10-22'), {
+    date: '2026-11-11', buffs: 1, nerfs: 1,
+    notes: [
+      { kind: 'buff', text: "Edgar's main attack healing was increased to 35% (from 25%)." },
+      { kind: 'nerf', text: "Thunder Frogs' Soothing Shock Gadget healing was decreased to 2400 (from 3200)." },
+    ],
+  });
+  assert.equal(balance(history(HISTORY), '2026-11-12'), null);
+});
+
+test('lastBalance is the day of the most recent buff or nerf that counts in three against three', async () => {
+  const { history, lastBalance } = await import('../tools/wiki.js');
+  assert.equal(lastBalance([history(HISTORY), history('==History==\n*12/11/26:\n**{{Balance|Nerf|X was decreased in Brawl Arena.}}\n*01/09/26:\n**{{Balance|Buff|Y.}}')]), '2026-11-11');
+  assert.equal(lastBalance([[]]), null);
+});
+
+test('released is the first day of the history', async () => {
+  const { history, released } = await import('../tools/wiki.js');
+  assert.equal(released(history(HISTORY)), '2020-12-19');
+  assert.equal(released([]), null);
+});

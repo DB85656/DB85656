@@ -172,6 +172,12 @@ h1 { font: 800 56px/0.9 var(--font-display); text-transform: uppercase; letter-s
 .reason.plus .pts { color: var(--plus); background: var(--plus-soft); }
 .reason.minus .pts { color: var(--minus); background: var(--minus-soft); }
 .reason.zero .pts { color: var(--muted); background: var(--paper); }
+.patch-title { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin-top: 10px; }
+.patch { list-style: none; padding: 0; margin: 4px 0 0; display: grid; gap: 4px; font-size: 13px; }
+.patch li { display: grid; grid-template-columns: 44px 1fr; gap: 8px; align-items: start; overflow-wrap: anywhere; }
+.patch .pts { font-weight: 700; text-align: center; border-radius: 4px; padding: 1px 0; font-size: 12px; }
+.patch .plus .pts { color: var(--plus); background: var(--plus-soft); }
+.patch .minus .pts { color: var(--minus); background: var(--minus-soft); }
 .row-info {
   border: 0; border-left: 1.5px solid var(--line); background: transparent; padding: 0 12px; min-width: 56px;
   font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted);

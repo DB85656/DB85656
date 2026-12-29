@@ -144,3 +144,56 @@ export function stats(text) {
     starPowers: tagged(starPowers),
   };
 }
+
+// ——— Équilibrages ——————————————————————————————————————————————————————
+
+const KIND = { buff: 'buff', nerf: 'nerf', neutral: 'neutral' };
+// Liens et modèles du wiki, réduits à leur libellé.
+const plain = (text) => text
+  .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
+  .replace(/\{\{[^{}|]*\|([^{}|]*)(?:\|[^{}]*)?\}\}/g, '$1')
+  .replace(/\s+/g, ' ').trim();
+// Un changement propre à un mode hors trois contre trois ne dit rien d'une draft classée.
+const elsewhere = (text) => /\b(Brawl Arena|Showdown)\b/.test(text);
+
+/** Les changements datés de la section History : { date: 'AAAA-MM-JJ', kind, text }. */
+export function history(page) {
+  const text = bare(page);
+  const start = text.search(/^==\s*History\s*==\s*$/m);
+  if (start < 0) return [];
+  const rest = text.slice(start).split('\n').slice(1);
+  const out = [];
+  let date = null;
+  for (const line of rest) {
+    if (/^==[^=]/.test(line)) break;
+    const day = /^\*\s*(\d{1,2})\/(\d{1,2})\/(\d{2})\b/.exec(line);
+    if (day) { date = `20${day[3]}-${day[2].padStart(2, '0')}-${day[1].padStart(2, '0')}`; continue; }
+    const change = /^\*\*\s*\{\{Balance\|\s*(\w+)\s*\|(.*)\}\}\s*$/.exec(line);
+    const kind = change && KIND[change[1].toLowerCase()];
+    if (kind && date) out.push({ date, kind, text: plain(change[2]) });
+  }
+  return out;
+}
+
+const counts = (e) => e.kind !== 'neutral' && !elsewhere(e.text);
+
+/** Le jour du dernier buff ou nerf, toutes pages confondues. */
+export function lastBalance(histories) {
+  const days = histories.flat().filter(counts).map((e) => e.date).sort();
+  return days.length ? days[days.length - 1] : null;
+}
+
+/** Les buffs et nerfs d'un brawler depuis le jour `since` : { date, buffs, nerfs, notes }, ou null. */
+export function balance(entries, since) {
+  const recent = entries.filter((e) => counts(e) && e.date >= since);
+  if (recent.length === 0) return null;
+  return {
+    date: recent.map((e) => e.date).sort().pop(),
+    buffs: recent.filter((e) => e.kind === 'buff').length,
+    nerfs: recent.filter((e) => e.kind === 'nerf').length,
+    notes: recent.map(({ kind, text }) => ({ kind, text })),
+  };
+}
+
+/** Le jour de sortie : le premier jour de l'historique. */
+export const released = (entries) => entries[0]?.date ?? null;

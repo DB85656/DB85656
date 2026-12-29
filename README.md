@@ -68,9 +68,16 @@ c'est fiable dans l'ensemble, pas à 100 %. Les dégâts (de 1 à 5) et les
 
 ## Comment il raisonne
 
-- **Duels** (`src/engine.js`, `DUEL_RULES`) : onze règles du type « tient à
+- **Duels** (`src/engine.js`, `DUEL_RULES`) : douze règles du type « tient à
   distance », « plonge sur un fragile », « fait fondre les tanks ». Un duel
-  vaut au plus 3 points.
+  vaut au plus 3 points. Un lanceur est sans défense face à qui lui saute
+  dessus ; un ralentissement n'arrête pas un saut ; un tireur qui a un dash
+  n'est pas un assassin.
+- **Un contre déjà en face** : un brawler qu'un adversaire déjà choisi bat
+  nettement est sa cible toute trouvée, et le paie en plus du duel.
+- **Équilibrages** (`form`) : l'historique du wiki donne les buffs et nerfs du
+  dernier équilibrage et les sorties de moins de deux mois. Le sens du
+  changement pèse un demi-point, et la fiche du brawler cite les changements.
 - **Duels d'équipe** (`clash`) : une même règle ne compte plein qu'une fois par
   auteur et par cible. Un plongeur ne saute que sur une cible à la fois, trois
   réponses au même adversaire font double emploi : chaque répétition vaut la
@@ -78,6 +85,9 @@ c'est fiable dans l'ensemble, pas à 100 %. Les dégâts (de 1 à 5) et les
 - **Bans habituels** (`habits` dans `src/history.js`) : le moteur ne lit que des
   capacités et ignore qu'un brawler est trop fort en ce moment ; les bans du
   journal le lui disent.
+- **Les résultats ne règlent rien** : un match se gagne aussi manette en main.
+  Le journal note les résultats pour information ; les règles se corrigent
+  par le raisonnement, pas d'après les victoires et les défaites.
 - **Carte et mode** : la portée domine sur carte ouverte, les lanceurs aiment
   les murs, le Braquage veut des dégâts sur le coffre, etc.
 - **Équipe** : un manque comblé rapporte des points, un rôle en double en coûte.

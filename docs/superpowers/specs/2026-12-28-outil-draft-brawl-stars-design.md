@@ -85,3 +85,18 @@ Quatre vraies drafts ont montré trois défauts, corrigés :
   le rang de chacun de nos picks.
 
 Non traité : l'outil ne sait pas lequel de nos trois picks est celui du joueur.
+
+## Logique revue (29 décembre 2026)
+
+À la demande du joueur, les règles ne se règlent plus sur les résultats des
+matchs, qui ne sont pas joués à la perfection : elles se corrigent par le
+raisonnement.
+
+- L'outil proposait des lanceurs face à Edgar (Barley gagnait même ce duel).
+  Nouvelle règle : qui saute au contact bat un lanceur, quels que soient ses
+  PV. Un ralentissement n'arrête plus un saut, un lanceur ne « tient pas à
+  distance » une cible mobile, casser les murs ne gêne pas qui saute.
+- Un tireur avec un dash ne plonge plus qu'à moitié sur une cible fragile.
+- Un brawler nettement battu par un adversaire déjà choisi paie ce duel une
+  fois et demie de plus : il sera pris pour cible.
+- Les équilibrages et les sorties récentes sont lus dans l'historique du wiki.
